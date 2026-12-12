@@ -7,7 +7,8 @@ from pathlib import Path
 
 from stoxx600.analytics import portfolio_stats, sector_summary, top_per_sector
 from stoxx600.fetcher import (CollectReport, QuoteData, StooqQuoteProvider,
-                              collect, universe_coverage)
+                              YahooChartProvider, collect, universe_coverage)
+import stoxx600.fetcher as fetcher_mod
 from stoxx600.loader import load_csv, load_json, ColumnMappingError, DataValidationError
 from stoxx600.models import Stock, Recommendation
 from stoxx600.recommend import Recommender
@@ -257,6 +258,50 @@ class TestFetcher(unittest.TestCase):
             content = out.read_text(encoding="utf-8")
             self.assertIn("42.0", content)
             self.assertIn("50.0", content)
+
+    def test_yahoo_provider_parsing(self):
+        payload = {
+            "chart": {"result": [{
+                "indicators": {"quote": [{
+                    "close": [100.0, 110.0, 121.0],
+                    "high": [101.0, 112.0, 125.0],
+                    "low": [99.0, 108.0, 118.0],
+                    "volume": [1000, 2000, 3000],
+                }]},
+            }], "error": None}
+        }
+        import json as _json
+        original = fetcher_mod._http_get
+        fetcher_mod._http_get = lambda url, timeout=15.0: _json.dumps(payload)
+        try:
+            q = YahooChartProvider().fetch("TEST.PA")
+        finally:
+            fetcher_mod._http_get = original
+        self.assertEqual(q.cours, 121.0)
+        self.assertEqual(q.plus_haut_52, 125.0)
+        self.assertEqual(q.plus_bas_52, 99.0)
+        self.assertAlmostEqual(q.perf_12m, 21.0)
+        self.assertEqual(q.volume, 2000.0)
+
+    def test_collect_fallback_providers(self):
+        class FailProvider(StooqQuoteProvider):
+            def fetch(self, ticker):
+                from stoxx600.fetcher import NetworkUnavailableError
+                raise NetworkUnavailableError("indisponible")
+
+        class OkProvider(StooqQuoteProvider):
+            def fetch(self, ticker):
+                return QuoteData(cours=10.0, plus_haut_52=12.0, plus_bas_52=8.0,
+                                 perf_12m=1.0, volume=100.0)
+
+        constituents = "Societe,Ticker,Devise,Secteur\nA,AAA.PA,EUR,Technologie\n"
+        with tempfile.TemporaryDirectory() as d:
+            src = Path(d) / "univ.csv"
+            src.write_text(constituents, encoding="utf-8")
+            out = Path(d) / "out.csv"
+            report = collect(src, out, providers=[FailProvider(), OkProvider()], delay=0)
+            self.assertEqual(report.collected, 1)
+            self.assertIn("10.0", out.read_text(encoding="utf-8"))
 
     def test_universe_coverage(self):
         constituents = (

@@ -5,8 +5,8 @@ from .scoring import ScoringEngine, Weights
 from .recommend import Recommender
 from .loader import load_csv, load_json, ColumnMappingError, DataValidationError
 from .analytics import portfolio_stats, sector_summary, top_per_sector
-from .fetcher import (StooqQuoteProvider, FundamentalsProvider, collect,
-                      universe_coverage, NetworkUnavailableError)
+from .fetcher import (StooqQuoteProvider, YahooChartProvider, FundamentalsProvider,
+                      collect, universe_coverage, NetworkUnavailableError)
 
 __version__ = "3.0.0"
 
@@ -25,6 +25,7 @@ __all__ = [
     "sector_summary",
     "top_per_sector",
     "StooqQuoteProvider",
+    "YahooChartProvider",
     "FundamentalsProvider",
     "collect",
     "universe_coverage",
