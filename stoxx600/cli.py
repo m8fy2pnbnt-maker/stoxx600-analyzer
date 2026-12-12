@@ -94,8 +94,16 @@ def cmd_coverage(args: argparse.Namespace) -> int:
 
 
 def cmd_collect(args: argparse.Namespace) -> int:
+    from .fetcher import StooqQuoteProvider, YahooChartProvider
+    if args.provider == "yahoo":
+        providers = [YahooChartProvider()]
+    elif args.provider == "stooq":
+        providers = [StooqQuoteProvider()]
+    else:
+        providers = [YahooChartProvider(), StooqQuoteProvider()]
     try:
-        report = collect(args.constituents, args.out, limit=args.limit, delay=args.delay)
+        report = collect(args.constituents, args.out, providers=providers,
+                         limit=args.limit, delay=args.delay)
     except NetworkUnavailableError as exc:
         print(f"Collecte impossible : {exc}", file=sys.stderr)
         return 3
@@ -144,6 +152,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_col.add_argument("--out", default="data/stoxx600_collected.csv", help="CSV de sortie")
     p_col.add_argument("--limit", type=int, default=None, help="limite le nombre de valeurs (test)")
     p_col.add_argument("--delay", type=float, default=0.2, help="délai entre requêtes (s)")
+    p_col.add_argument("--provider", choices=["auto", "yahoo", "stooq"], default="auto",
+                       help="source de cours : auto = Yahoo Finance puis stooq en secours")
     p_col.set_defaults(func=cmd_collect)
 
     p_tpl = sub.add_parser("template", help="affiche un modèle de fichier CSV")

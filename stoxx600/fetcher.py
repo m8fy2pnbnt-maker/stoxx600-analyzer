@@ -90,6 +90,49 @@ class StooqQuoteProvider:
         )
 
 
+class YahooChartProvider:
+    """Fournisseur de secours via l'API chart de Yahoo Finance (sans clé).
+
+    Accepte les mêmes symboles que le fichier constituants (ex. ASML.AS, NESN.SW,
+    NOVO-B.CO). Retourne le dernier cours, la fourchette 52 semaines, la performance
+    12 mois et le volume moyen 30 jours.
+    """
+
+    URL = ("https://query1.finance.yahoo.com/v8/finance/chart/{symbol}"
+           "?range=1y&interval=1d")
+
+    def __init__(self, base_url: str = URL):
+        self.base_url = base_url
+
+    def fetch(self, ticker: str) -> QuoteData:
+        import json
+        payload = json.loads(_http_get(self.base_url.format(symbol=ticker)))
+        result = (payload.get("chart") or {}).get("result") or []
+        if not result:
+            raise NetworkUnavailableError(f"pas de données Yahoo pour {ticker!r}")
+        r = result[0]
+        closes = [c for c in (r.get("indicators", {}).get("quote", [{}])[0].get("close") or []) if c]
+        highs = [h for h in (r.get("indicators", {}).get("quote", [{}])[0].get("high") or []) if h]
+        lows = [l for l in (r.get("indicators", {}).get("quote", [{}])[0].get("low") or []) if l]
+        vols = [v for v in (r.get("indicators", {}).get("quote", [{}])[0].get("volume") or []) if v]
+        if not closes:
+            raise NetworkUnavailableError(f"pas de cours Yahoo pour {ticker!r}")
+        cours = closes[-1]
+        window = closes[-260:] if len(closes) >= 260 else closes
+        whighs = highs[-260:] if len(highs) >= 260 else highs
+        wlows = lows[-260:] if len(lows) >= 260 else lows
+        first = window[0]
+        perf = (cours - first) / first * 100.0 if first else None
+        vol30 = sum(vols[-30:]) / min(30, len(vols)) if vols else None
+        return QuoteData(
+            cours=cours,
+            plus_haut_52=max(whighs) if whighs else None,
+            plus_bas_52=min(wlows) if wlows else None,
+            perf_12m=round(perf, 2) if perf is not None else None,
+            volume=round(vol30) if vol30 else None,
+        )
+
+
 class FundamentalsProvider:
     """Interface pour les fondamentaux (à brancher sur une API avec clé).
 
@@ -145,20 +188,25 @@ class CollectReport:
 
 def collect(constituents_path: str | Path,
             out_path: str | Path,
-            quote_provider: Optional[StooqQuoteProvider] = None,
+            quote_provider=None,
             fundamentals_provider: Optional[FundamentalsProvider] = None,
             limit: Optional[int] = None,
-            delay: float = 0.2) -> CollectReport:
+            delay: float = 0.2,
+            providers: Optional[list] = None) -> CollectReport:
     """Collecte les données pour tous les constituants et écrit le CSV fusionné.
 
     - constituents_path : CSV avec au minimum Societe, Ticker, Devise, Secteur
     - out_path          : CSV de sortie (mêmes colonnes + métriques collectées)
+    - quote_provider    : fournisseur principal (stoq par défaut)
+    - providers         : liste de fournisseurs essayés dans l'ordre jusqu'à succès
+                          (par défaut : Yahoo Finance puis stooq)
     - limit             : limite le nombre de valeurs (utile pour un test)
     - delay             : pause entre deux requêtes (politesse envers la source)
     """
     constituents_path = Path(constituents_path)
     out_path = Path(out_path)
-    quote_provider = quote_provider or StooqQuoteProvider()
+    if providers is None:
+        providers = [quote_provider] if quote_provider else [YahooChartProvider(), StooqQuoteProvider()]
 
     with constituents_path.open(newline="", encoding="utf-8-sig") as fh:
         reader = csv.DictReader(fh)
@@ -181,9 +229,18 @@ def collect(constituents_path: str | Path,
             report.skipped += 1
             continue
         try:
-            q = quote_provider.fetch(ticker)
-            if q.cours is None:
-                raise NetworkUnavailableError(f"pas de cours pour {ticker}")
+            q = None
+            last_err = None
+            for provider in providers:
+                try:
+                    q = provider.fetch(ticker)
+                    if q.cours is not None:
+                        break
+                except NetworkUnavailableError as exc:
+                    last_err = exc
+                    q = None
+            if q is None or q.cours is None:
+                raise last_err or NetworkUnavailableError(f"pas de cours pour {ticker}")
             row["Cours"] = q.cours
             row["PlusHaut52"] = q.plus_haut_52 or row.get("PlusHaut52", "")
             row["PlusBas52"] = q.plus_bas_52 or row.get("PlusBas52", "")
