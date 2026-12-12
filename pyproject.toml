@@ -1,0 +1,32 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "stoxx600-analyzer"
+version = "3.0.0"
+description = "Analyse les 600 constituants du STOXX Europe 600 et émet des préconisations d'achat (ACHAT / CONSERVER / VENTE)."
+readme = "README.md"
+requires-python = ">=3.9"
+license = "MIT"
+authors = [{ name = "Vibe Code" }]
+keywords = ["stoxx600", "finance", "analyse", "actions", "europe", "recommandation"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Financial and Insurance Industry",
+    "Programming Language :: Python :: 3",
+    "Topic :: Office/Business :: Financial :: Investment",
+]
+dependencies = []
+
+[project.optional-dependencies]
+test = []
+
+[project.scripts]
+stoxx600 = "stoxx600.cli:main"
+
+[tool.setuptools]
+packages = ["stoxx600"]
+
+[tool.setuptools.package-data]
+stoxx600 = ["py.typed"]

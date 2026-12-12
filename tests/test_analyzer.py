@@ -1,0 +1,279 @@
+"""Tests unitaires de l'analyseur STOXX Europe 600."""
+
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from stoxx600.analytics import portfolio_stats, sector_summary, top_per_sector
+from stoxx600.fetcher import (CollectReport, QuoteData, StooqQuoteProvider,
+                              collect, universe_coverage)
+from stoxx600.loader import load_csv, load_json, ColumnMappingError, DataValidationError
+from stoxx600.models import Stock, Recommendation
+from stoxx600.recommend import Recommender
+from stoxx600.scoring import (ScoringEngine, Weights, score_beta, score_dette,
+                              score_drawdown, score_momentum, score_per,
+                              score_per_forward, score_roe, score_upside)
+
+
+def make_stock(**kw) -> Stock:
+    base = dict(
+        societe="Test SA", ticker="TEST.PA", devise="EUR", secteur="Technologie",
+        capi=50000.0, cours=100.0, objectif=120.0, achats=10, conserve=4, vente=1,
+        analystes=15, per=18.0, perf=16.0, roe=15.0, marge_op=22.0, marge_nette=12.0,
+        croissance=8.0, dette=10.0, rendement=2.5, beta=1.0, perf_12m=12.0,
+        plus_haut_52=130.0, plus_bas_52=85.0, volume=400000.0,
+    )
+    base.update(kw)
+    return Stock(**base)
+
+
+class TestStockDerived(unittest.TestCase):
+    def test_upside(self):
+        self.assertAlmostEqual(make_stock().upside, 20.0)
+        self.assertIsNone(make_stock(cours=0).upside)
+
+    def test_consensus_ratio(self):
+        self.assertAlmostEqual(make_stock().consensus_ratio, (10 - 1) / 15)
+
+    def test_analystes_fallback(self):
+        s = make_stock(analystes=0, achats=5, conserve=3, vente=2)
+        self.assertAlmostEqual(s.consensus_ratio, 0.3)
+
+    def test_dist_plus_haut(self):
+        self.assertAlmostEqual(make_stock().dist_plus_haut, (100 - 130) / 130 * 100)
+
+    def test_position_52s(self):
+        self.assertAlmostEqual(make_stock().position_52s, (100 - 85) / (130 - 85))
+
+    def test_liquidite(self):
+        s = make_stock()
+        self.assertAlmostEqual(s.liquidite, 400000 * 100 / 50000 * 100)
+
+
+class TestScoring(unittest.TestCase):
+    def test_per_monotonic(self):
+        self.assertGreater(score_per(10), score_per(20))
+        self.assertGreater(score_per(20), score_per(40))
+
+    def test_per_forward_monotonic(self):
+        self.assertGreater(score_per_forward(8), score_per_forward(16))
+        self.assertGreater(score_per_forward(16), score_per_forward(35))
+
+    def test_roe_monotonic(self):
+        self.assertLess(score_roe(5), score_roe(15))
+        self.assertLess(score_roe(15), score_roe(30))
+
+    def test_dette_monotonic(self):
+        self.assertGreater(score_dette(-10), score_dette(10))
+        self.assertGreater(score_dette(10), score_dette(40))
+
+    def test_beta_monotonic(self):
+        self.assertGreater(score_beta(0.4), score_beta(1.0))
+        self.assertGreater(score_beta(1.0), score_beta(1.6))
+
+    def test_momentum_monotonic(self):
+        self.assertLess(score_momentum(-30), score_momentum(0))
+        self.assertLess(score_momentum(0), score_momentum(40))
+
+    def test_drawdown_monotonic(self):
+        self.assertGreater(score_drawdown(-5), score_drawdown(-25))
+        self.assertGreater(score_drawdown(-25), score_drawdown(-60))
+
+    def test_upside_bounds(self):
+        self.assertEqual(score_upside(-5), 0.0)
+        self.assertEqual(score_upside(50), 100.0)
+        self.assertEqual(score_upside(None), 50.0)
+
+    def test_engine_range(self):
+        engine = ScoringEngine()
+        stocks = [
+            make_stock(),
+            make_stock(per=60, roe=2, beta=2.0, croissance=-10, dette=60, perf_12m=-40,
+                       plus_haut_52=250.0),
+            make_stock(objectif=200, achats=15, vente=0, per=8, perf=10, roe=35,
+                       croissance=40, perf_12m=45, plus_haut_52=105.0),
+        ]
+        for stock in stocks:
+            score, parts = engine.score(stock)
+            self.assertGreaterEqual(score, 0.0)
+            self.assertLessEqual(score, 100.0)
+            self.assertEqual(len(parts), 12)
+
+    def test_weights_normalized(self):
+        engine = ScoringEngine(Weights(upside=50, consensus=50))
+        score, _ = engine.score(make_stock())
+        self.assertLessEqual(score, 100.0)
+
+
+class TestRecommender(unittest.TestCase):
+    def setUp(self):
+        self.rec = Recommender()
+
+    def test_buy(self):
+        r = self.rec.analyze(make_stock())
+        self.assertEqual(r.recommendation, Recommendation.ACHAT)
+        self.assertGreaterEqual(r.score, 60.0)
+
+    def test_sell_on_low_score(self):
+        r = self.rec.analyze(make_stock(objectif=95, achats=1, conserve=2, vente=12,
+                                        per=55, perf=40, roe=2, croissance=-15, dette=55,
+                                        rendement=0.0, beta=2.0, perf_12m=-50,
+                                        plus_haut_52=200.0))
+        self.assertEqual(r.recommendation, Recommendation.VENTE)
+        self.assertLess(r.score, 45.0)
+
+    def test_hold_when_no_upside(self):
+        r = self.rec.analyze(make_stock(objectif=101, per=8, perf=10, roe=35, croissance=40,
+                                        achats=15, vente=0, dette=-5, rendement=6, beta=0.4,
+                                        perf_12m=45, plus_haut_52=102.0))
+        self.assertEqual(r.recommendation, Recommendation.CONSERVER)
+
+    def test_sell_override_negative_consensus(self):
+        r = self.rec.analyze(make_stock(objectif=90, achats=0, conserve=2, vente=13,
+                                        per=10, perf=8, roe=30, croissance=30, dette=0,
+                                        rendement=5, beta=0.5, perf_12m=40, plus_haut_52=95.0))
+        self.assertEqual(r.recommendation, Recommendation.VENTE)
+
+    def test_falling_knife_blocks_buy(self):
+        r = self.rec.analyze(make_stock(achats=2, conserve=3, vente=10, per=8, perf=8,
+                                        roe=30, croissance=30, dette=0, rendement=5,
+                                        beta=0.5, perf_12m=-35.0, plus_haut_52=95.0))
+        self.assertNotEqual(r.recommendation, Recommendation.ACHAT)
+
+
+class TestAnalytics(unittest.TestCase):
+    def setUp(self):
+        self.results = Recommender().analyze_all([
+            make_stock(societe="A", ticker="A.PA", secteur="Technologie"),
+            make_stock(societe="B", ticker="B.PA", secteur="Technologie", objectif=105.0),
+            make_stock(societe="C", ticker="C.PA", secteur="Sante", objectif=150.0, achats=14, vente=1),
+        ])
+
+    def test_sector_summary(self):
+        s = sector_summary(self.results)
+        self.assertEqual(len(s), 2)
+        tech = next(x for x in s if x["secteur"] == "Technologie")
+        self.assertEqual(tech["nb_valeurs"], 2)
+        self.assertIn(tech["meilleure_valeur"], ("A", "B"))
+
+    def test_portfolio_stats(self):
+        stats = portfolio_stats(self.results)
+        self.assertEqual(stats["nb_valeurs"], 3)
+        self.assertEqual(stats["nb_achat"] + stats["nb_conserver"] + stats["nb_vente"], 3)
+        self.assertIsNotNone(stats["beta_moyen"])
+
+    def test_top_per_sector(self):
+        tops = top_per_sector(self.results)
+        self.assertEqual(len(tops), 2)
+
+
+class TestLoader(unittest.TestCase):
+    CSV = (
+        "Societe,Ticker,Devise,Secteur,Capi,Cours,Objectif,Achats,Conserve,Vente,Analystes,"
+        "PER,PERF,ROE,MargeOp,MargeNette,Croissance,Dette,Rendement,Beta,Perf12M,PlusHaut52,PlusBas52,Volume\n"
+        "Test SA,TEST.PA,EUR,Technologie,50000,100,120,10,4,1,15,18,16,15,22,12,8,10,2.5,1.0,12,130,85,400000\n"
+    )
+
+    def test_load_csv_fr(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "data.csv"
+            p.write_text(self.CSV, encoding="utf-8")
+            stocks, skipped = load_csv(p)
+        self.assertEqual(len(stocks), 1)
+        self.assertEqual(skipped, 0)
+        s = stocks[0]
+        self.assertEqual(s.societe, "Test SA")
+        self.assertEqual(s.secteur, "Technologie")
+        self.assertAlmostEqual(s.upside, 20.0)
+        self.assertAlmostEqual(s.perf, 16.0)
+        self.assertAlmostEqual(s.perf_12m, 12.0)
+        self.assertAlmostEqual(s.position_52s, (100 - 85) / (130 - 85))
+
+    def test_load_json(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "data.json"
+            p.write_text(json.dumps({"stocks": [{
+                "name": "Test SA", "symbol": "TEST.PA", "sector": "Technologie",
+                "price": 100, "target": 120, "buy": 10, "hold": 4, "sell": 1,
+                "analysts": 15, "pe": 18, "forward pe": 16, "52w high": 130, "52w low": 85,
+            }]}), encoding="utf-8")
+            stocks, _ = load_json(p)
+        self.assertEqual(stocks[0].ticker, "TEST.PA")
+        self.assertEqual(stocks[0].secteur, "Technologie")
+        self.assertAlmostEqual(stocks[0].plus_haut_52, 130.0)
+
+    def test_skip_incomplete(self):
+        csv_data = (
+            "Societe,Ticker,Cours,Objectif,Achats,Conserve,Vente\n"
+            "A,AAA.PA,100,120,5,2,1\n"
+            "B,BBB.PA,,,,,\n"
+        )
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "data.csv"
+            p.write_text(csv_data, encoding="utf-8")
+            with self.assertRaises(DataValidationError):
+                load_csv(p)
+            stocks, skipped = load_csv(p, skip_incomplete=True)
+        self.assertEqual(len(stocks), 1)
+        self.assertEqual(skipped, 1)
+
+    def test_missing_column(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "bad.csv"
+            p.write_text("Societe,Ticker,Cours\nX,Y,1\n", encoding="utf-8")
+            with self.assertRaises(ColumnMappingError):
+                load_csv(p)
+
+    def test_invalid_cours(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "bad.csv"
+            p.write_text(
+                "Societe,Ticker,Cours,Objectif,Achats,Conserve,Vente\nX,Y,abc,10,1,1,1\n",
+                encoding="utf-8")
+            with self.assertRaises(DataValidationError):
+                load_csv(p)
+
+
+class TestFetcher(unittest.TestCase):
+    class FakeProvider(StooqQuoteProvider):
+        def fetch(self, ticker: str) -> QuoteData:
+            return QuoteData(cours=42.0, plus_haut_52=50.0, plus_bas_52=30.0,
+                             perf_12m=5.0, volume=1000.0)
+
+    def test_collect_merges_quotes(self):
+        constituents = (
+            "Societe,Ticker,Devise,Secteur\n"
+            "A,AAA.PA,EUR,Technologie\n"
+            "B,BBB.PA,EUR,Santé\n"
+        )
+        with tempfile.TemporaryDirectory() as d:
+            src = Path(d) / "univ.csv"
+            src.write_text(constituents, encoding="utf-8")
+            out = Path(d) / "out.csv"
+            report = collect(src, out, quote_provider=self.FakeProvider(), delay=0)
+            self.assertEqual(report.total, 2)
+            self.assertEqual(report.collected, 2)
+            content = out.read_text(encoding="utf-8")
+            self.assertIn("42.0", content)
+            self.assertIn("50.0", content)
+
+    def test_universe_coverage(self):
+        constituents = (
+            "Societe,Ticker,Devise,Secteur,Pays,Poids,Cours,Analystes\n"
+            "A,AAA.PA,EUR,Technologie,France,1.5,100,10\n"
+            "B,BBB.L,GBP,Finance,Great Britain,0.5,,,\n"
+        )
+        with tempfile.TemporaryDirectory() as d:
+            src = Path(d) / "univ.csv"
+            src.write_text(constituents, encoding="utf-8")
+            cov = universe_coverage(src)
+        self.assertEqual(cov["total"], 2)
+        self.assertEqual(cov["avec_cours"], 1)
+        self.assertEqual(cov["avec_consensus"], 1)
+        self.assertEqual(cov["secteurs"]["Technologie"], 1)
+        self.assertEqual(cov["top10_poids"][0][1], "A")
+
+
+if __name__ == "__main__":
+    unittest.main()

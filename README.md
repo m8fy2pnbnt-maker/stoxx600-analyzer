@@ -1,0 +1,184 @@
+# Analyseur STOXX Europe 600
+
+Application Python (bibliothèque standard uniquement, aucune dépendance externe) qui analyse
+les **600 constituants de l'indice STOXX Europe 600** à partir des métriques de votre tableau,
+enrichies de données de marché complémentaires, et émet des **préconisations d'achat**
+(ACHAT / CONSERVER / VENTE) avec un niveau de conviction. Un **mode de collecte automatique**
+permet de rassembler les données de tout l'univers.
+
+## Format des données
+
+Fichier CSV (ou JSON) avec les colonnes suivantes (en-têtes français ou anglais acceptés) :
+
+**Métriques du tableau source**
+
+| Colonne | Signification | Unité |
+|---|---|---|
+| Societe / Ticker / Devise | Identification de la valeur | — |
+| Cours | Cours actuel | devise de cotation |
+| Objectif | Objectif de cours moyen 12 mois | devise de cotation |
+| Achats / Conserve / Vente | Répartition du consensus analystes | nombre d'analystes |
+| Analystes | Nombre total d'analystes | entier |
+| PER | Ratio cours / BPA (trailing) | x |
+| ROE | Rentabilité des capitaux propres | % |
+| Croissance | Croissance prévue du BPA | % |
+| Dette | Dette nette / capitalisation boursière (négatif = trésorerie nette) | % |
+| Rendement | Rendement du dividende | % |
+| Beta | Bêta 5 ans mensuel | x |
+
+**Métriques complémentaires**
+
+| Colonne | Signification | Unité |
+|---|---|---|
+| Secteur | Secteur d'activité (Technologie, Santé, Énergie…) | texte |
+| Capi | Capitalisation boursière | millions de la devise de cotation |
+| PERF | PER forward (NTM) | x |
+| MargeOp / MargeNette | Marges opérationnelle et nette | % |
+| Perf12M | Performance du cours sur 12 mois | % |
+| PlusHaut52 / PlusBas52 | Fourchette 52 semaines | devise de cotation |
+| Volume | Volume quotidien moyen | titres |
+
+Métriques dérivées calculées automatiquement : upside (Objectif vs Cours), ratio de consensus,
+distance au plus haut 52 semaines, position dans la fourchette 52 semaines, liquidité
+(turnover quotidien en % de la capitalisation).
+
+Générez un modèle prêt à remplir :
+
+```bash
+python3 -m stoxx600 template > mes_valeurs.csv
+```
+
+## Installation
+
+Aucune dépendance externe (bibliothèque standard Python ≥ 3.9).
+
+**Environnement virtuel (recommandé) :**
+
+```bash
+cd stoxx600-analyzer
+python3 -m venv .venv
+source .venv/bin/activate        # Windows : .venv\Scripts\activate
+pip install .
+stoxx600 --help                   # commande disponible partout
+```
+
+**Installation utilisateur :** `pip install --user .`
+
+**Conteneur Docker :**
+
+```bash
+docker build -t stoxx600-analyzer .
+docker run --rm stoxx600-analyzer analyze data/stoxx600_full.csv --skip-incomplete
+docker run --rm -v "$PWD/reports:/app/reports" stoxx600-analyzer analyze data/stoxx600_full.csv --skip-incomplete --out reports/
+```
+
+## Utilisation
+
+```bash
+# Analyse complète + rapports Markdown/HTML/JSON
+python3 -m stoxx600 analyze data/stoxx600_sample.csv --out reports/
+
+# Uniquement les préconisations ACHAT, top 5
+python3 -m stoxx600 analyze data/stoxx600_sample.csv --action ACHAT --top 5
+
+# Score minimal
+python3 -m stoxx600 analyze data/stoxx600_sample.csv --min-score 70
+
+# Synthèse sectorielle et top par secteur
+python3 -m stoxx600 sectors data/stoxx600_sample.csv
+
+# Analyse de l'univers complet (ignore les constituants non encore collectés)
+python3 -m stoxx600 analyze data/stoxx600_full.csv --skip-incomplete --out reports/
+
+# Couverture de l'univers des 600 constituants
+python3 -m stoxx600 coverage data/stoxx600_full.csv
+
+# Collecte automatique (nécessite un accès réseau ; stooq.com gratuit sans clé)
+python3 -m stoxx600 collect --constituents data/stoxx600_full.csv --out data/stoxx600_collected.csv
+python3 -m stoxx600 collect --limit 20 --delay 0.3   # test sur 20 valeurs
+
+# Tests
+python3 -m unittest discover -s tests
+```
+
+## Collecte automatique des 600 constituants
+
+La commande `collect` parcourt l'univers (`data/stoxx600_full.csv`, liste officielle STOXX) et
+récupère pour chaque valeur :
+
+- **Cours, fourchette 52 semaines, performance 12 mois, volume moyen 30 jours** via
+  `StooqQuoteProvider` (API CSV gratuite de stooq.com, aucune clé requise) ;
+- **Fondamentaux** (objectif de cours, consensus, PER, ROE, marges, croissance, dette,
+  rendement, bêta) via un fournisseur enfichable `FundamentalsProvider` à brancher sur une API
+  avec clé (ex. `FmpFundamentalsProvider` pour Financial Modeling Prep, clé `FMP_API_KEY`).
+
+Sans réseau, la collecte s'interrompt avec un message explicite ; utilisez alors le fichier
+pré-collecté livré avec l'application. Le fichier `data/stoxx600_full.csv` contient les 600
+constituants (nom, ticker, devise, secteur, pays, poids dans l'indice) avec les métriques
+complètes pour les 12 grandes capitalisations mesurées.
+
+## Méthodologie de scoring (0–100)
+
+Chaque métrique est normalisée sur 0–100 puis pondérée (poids ajustables via `Weights`) :
+
+| Métrique | Poids | Principe |
+|---|---|---|
+| Upside (Objectif vs Cours) | 20 % | potentiel de hausse |
+| Consensus analystes | 15 % | (Achats − Vente) / Analystes |
+| PER trailing | 10 % | valorisation actuelle |
+| PER forward (NTM) | 5 % | valorisation anticipée |
+| ROE | 10 % | rentabilité |
+| Marge opérationnelle | 5 % | qualité du modèle économique |
+| Croissance du BPA | 10 % | dynamique de résultats |
+| Dette nette / capi | 10 % | levier financier |
+| Rendement | 5 % | dividende |
+| Bêta | 5 % | risque systémique |
+| Momentum 12 mois | 3 % | tendance de cours |
+| Distance au plus haut 52 sem. | 2 % | force relative |
+
+**Règles de décision :**
+- 🟢 **ACHAT** : score ≥ 60 **et** upside > 5 %, sauf « couteau qui tombe »
+  (perf 12 mois ≤ −25 % avec consensus négatif) ; conviction haute si score ≥ 75
+- 🔴 **VENTE** : score < 45, ou consensus ≤ −0,2 avec upside < 0
+- 🟡 **CONSERVER** : tous les autres cas
+
+## Analyses transversales
+
+- **Synthèse sectorielle** : nombre de valeurs, score moyen, nombre d'achats et meilleure
+  valeur par secteur (`analytics.sector_summary`)
+- **Top par secteur** : meilleure valeur de chaque secteur (`top_per_sector`)
+- **Statistiques de portefeuille** : score moyen, bêta moyen, part de valeurs à bêta élevé,
+  PER médians, dette moyenne, part de momentum positif (`portfolio_stats`)
+
+## Structure
+
+```
+stoxx600-analyzer/
+├── stoxx600/
+│   ├── models.py      # Stock (22 métriques + dérivés), AnalysisResult, Recommendation
+│   ├── scoring.py     # moteur de scoring pondéré (12 composantes)
+│   ├── recommend.py   # règles ACHAT / CONSERVER / VENTE + garde "couteau qui tombe"
+│   ├── analytics.py   # analyses de portefeuille (secteurs, risque, valorisation)
+│   ├── loader.py      # chargement CSV/JSON + validation (+ mode skip-incomplete)
+│   ├── fetcher.py     # collecte automatique : StooqQuoteProvider, FundamentalsProvider, collect()
+│   ├── report.py      # rapports console / Markdown / HTML / JSON
+│   └── cli.py         # CLI : analyze, sectors, coverage, collect, template
+├── data/
+│   ├── raw_stoxx_components.txt   # source brute : liste officielle STOXX (SXXGV.pdf)
+│   ├── stoxx600_full.csv          # univers des 600 constituants (12 avec métriques complètes)
+│   └── stoxx600_sample.csv        # échantillon détaillé de 12 grandes capitalisations
+├── tools/build_constituents.py    # régénère stoxx600_full.csv depuis la source STOXX
+├── reports/                       # rapports générés (md, html, json)
+└── tests/test_analyzer.py         # 31 tests unitaires
+```
+
+## Données de l'échantillon
+
+`data/stoxx600_sample.csv` contient 12 grandes capitalisations de l'indice (ASML, SAP, LVMH,
+Nestlé, Novartis, Roche, TotalEnergies, Siemens, Allianz, Novo Nordisk, L'Oréal, Sanofi) avec des
+métriques de marché indicatives arrêtées au **11 décembre 2026** : cours, consensus analystes,
+objectifs de cours, PER trailing/forward, ROE, marges, croissance du BPA, dette nette, rendement,
+bêta, performance 12 mois, fourchette 52 semaines, volume et capitalisation.
+
+> Avertissement : ces analyses sont produites à partir de données de marché indicatives et ne
+> constituent pas un conseil en investissement.

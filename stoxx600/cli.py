@@ -1,0 +1,160 @@
+"""Interface en ligne de commande de l'analyseur STOXX Europe 600.
+
+Exemples :
+  python -m stoxx600 analyze data/stoxx600_full.csv --skip-incomplete --out reports/
+  python -m stoxx600 sectors data/stoxx600_sample.csv
+  python -m stoxx600 coverage data/stoxx600_full.csv
+  python -m stoxx600 collect --constituents data/stoxx600_full.csv --out data/stoxx600_collected.csv
+  python -m stoxx600 template > mon_fichier.csv
+"""
+
+from __future__ import annotations
+
+import argparse
+import sys
+
+from .analytics import portfolio_stats, sector_summary, top_per_sector
+from .fetcher import (NetworkUnavailableError, collect, universe_coverage)
+from .loader import load, ColumnMappingError, DataValidationError
+from .models import Recommendation
+from .recommend import Recommender
+from .report import console_report, write_reports
+
+TEMPLATE = (
+    "Societe,Ticker,Devise,Secteur,Capi,Cours,Objectif,Achats,Conserve,Vente,Analystes,"
+    "PER,PERF,ROE,MargeOp,MargeNette,Croissance,Dette,Rendement,Beta,Perf12M,PlusHaut52,PlusBas52,Volume\n"
+    "Exemple SA,EX.PA,EUR,Technologie,50000,100.00,120.00,10,4,1,15,18.5,16.0,15.0,22.0,12.0,8.0,10.0,2.5,1.05,12.0,130.00,85.00,400000\n"
+)
+
+
+def _load_or_exit(path: str, skip_incomplete: bool = False):
+    try:
+        return load(path, skip_incomplete=skip_incomplete)
+    except (ColumnMappingError, DataValidationError, FileNotFoundError) as exc:
+        print(f"Erreur de chargement : {exc}", file=sys.stderr)
+        raise SystemExit(2)
+
+
+def cmd_analyze(args: argparse.Namespace) -> int:
+    stocks, skipped = _load_or_exit(args.input, skip_incomplete=args.skip_incomplete)
+    recommender = Recommender()
+    results = recommender.analyze_all(stocks)
+
+    if args.action:
+        wanted = {Recommendation[args.action.upper()]}
+        results = [r for r in results if r.recommendation in wanted]
+    if args.min_score is not None:
+        results = [r for r in results if r.score >= args.min_score]
+
+    print(console_report(results, top=args.top))
+    print()
+    stats = portfolio_stats(results)
+    print(f"Analysées : {stats['nb_valeurs']} valeurs"
+          + (f" ({skipped} constituants ignorés, données manquantes)" if skipped else "")
+          + f" | score moyen {stats['score_moyen']} | "
+          f"ACHAT {stats['nb_achat']} / CONSERVER {stats['nb_conserver']} / VENTE {stats['nb_vente']} | "
+          f"bêta moyen {stats['beta_moyen']} | PER fwd médian {stats['per_forward_median']}x")
+
+    if args.out:
+        paths = write_reports(results, args.out, source=str(args.input))
+        print(f"Rapports écrits : {paths['markdown']} , {paths['html']} , {paths['json']}")
+    return 0
+
+
+def cmd_sectors(args: argparse.Namespace) -> int:
+    stocks, _ = _load_or_exit(args.input, skip_incomplete=args.skip_incomplete)
+    results = Recommender().analyze_all(stocks)
+    print(f"{'Secteur':<22}{'Nb':>4}{'Score moy.':>11}{'Nb ACHAT':>9}  Meilleure valeur")
+    print("-" * 70)
+    for s in sector_summary(results):
+        print(f"{s['secteur'][:21]:<22}{s['nb_valeurs']:>4}{s['score_moyen']:>11}{s['nb_achat']:>9}  "
+              f"{s['meilleure_valeur']} ({s['meilleur_score']})")
+    print()
+    print("Top par secteur :")
+    for r in top_per_sector(results):
+        print(f"  - {r.stock.secteur or 'Non classé'} : {r.stock.societe} ({r.stock.ticker}) — "
+              f"score {r.score:.1f}, {r.recommendation.value}")
+    return 0
+
+
+def cmd_coverage(args: argparse.Namespace) -> int:
+    cov = universe_coverage(args.input)
+    print(f"Univers : {cov['total']} constituants STOXX Europe 600")
+    print(f"  avec cours collecté    : {cov['avec_cours']} ({cov['avec_cours'] / cov['total'] * 100:.1f} %)")
+    print(f"  avec consensus analystes : {cov['avec_consensus']} ({cov['avec_consensus'] / cov['total'] * 100:.1f} %)")
+    print()
+    print(f"{'Secteur':<24}{'Nb':>5}{'Poids cumulé n/a'}")
+    for secteur, nb in list(cov["secteurs"].items()):
+        print(f"  {secteur:<22}{nb:>5}")
+    print()
+    print("Top 10 par poids dans l'indice :")
+    for poids, name in cov["top10_poids"]:
+        print(f"  {name:<35} {poids:.2f} %")
+    return 0
+
+
+def cmd_collect(args: argparse.Namespace) -> int:
+    try:
+        report = collect(args.constituents, args.out, limit=args.limit, delay=args.delay)
+    except NetworkUnavailableError as exc:
+        print(f"Collecte impossible : {exc}", file=sys.stderr)
+        return 3
+    print(f"Collecte terminée : {report.collected}/{report.total} valeurs collectées, "
+          f"{report.failed} échecs, {report.skipped} ignorées -> {args.out}")
+    for err in report.errors[:10]:
+        print(f"  - {err}", file=sys.stderr)
+    return 0
+
+
+def cmd_template(_args: argparse.Namespace) -> int:
+    sys.stdout.write(TEMPLATE)
+    return 0
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="stoxx600",
+        description="Analyse les actions STOXX Europe 600 et émet des préconisations d'achat.",
+    )
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    p_an = sub.add_parser("analyze", help="analyse un fichier CSV ou JSON")
+    p_an.add_argument("input", help="fichier CSV ou JSON avec les métriques")
+    p_an.add_argument("--out", help="répertoire de sortie pour les rapports Markdown/HTML/JSON")
+    p_an.add_argument("--top", type=int, default=None, help="limite l'affichage au top N")
+    p_an.add_argument("--action", choices=["ACHAT", "CONSERVER", "VENTE"],
+                      help="filtre par type de recommandation")
+    p_an.add_argument("--min-score", type=float, default=None, help="score minimal requis")
+    p_an.add_argument("--skip-incomplete", action="store_true",
+                      help="ignore les constituants sans cours/objectif (fichier univers complet)")
+    p_an.set_defaults(func=cmd_analyze)
+
+    p_sec = sub.add_parser("sectors", help="synthèse sectorielle du portefeuille")
+    p_sec.add_argument("input", help="fichier CSV ou JSON")
+    p_sec.add_argument("--skip-incomplete", action="store_true")
+    p_sec.set_defaults(func=cmd_sectors)
+
+    p_cov = sub.add_parser("coverage", help="couverture de l'univers des 600 constituants")
+    p_cov.add_argument("input", help="fichier CSV de l'univers (constituants)")
+    p_cov.set_defaults(func=cmd_coverage)
+
+    p_col = sub.add_parser("collect", help="collecte automatique des données (réseau requis)")
+    p_col.add_argument("--constituents", default="data/stoxx600_full.csv",
+                       help="CSV de l'univers des constituants")
+    p_col.add_argument("--out", default="data/stoxx600_collected.csv", help="CSV de sortie")
+    p_col.add_argument("--limit", type=int, default=None, help="limite le nombre de valeurs (test)")
+    p_col.add_argument("--delay", type=float, default=0.2, help="délai entre requêtes (s)")
+    p_col.set_defaults(func=cmd_collect)
+
+    p_tpl = sub.add_parser("template", help="affiche un modèle de fichier CSV")
+    p_tpl.set_defaults(func=cmd_template)
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    return args.func(args)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
