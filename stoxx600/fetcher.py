@@ -91,7 +91,7 @@ class StooqQuoteProvider:
 
 
 YAHOO_ALIASES = {
-    "ASTRAZENECA.L": "AZN.L", "SHELL.L": "SHEL.L", "UNILEVERPLC.L": "ULVR.L",
+    "ASTRAZENECA.L": "AZN.L", "HSBC.L": "HSBA.L", "ROG.SW": "RHHBY", "SHELL.L": "SHEL.L", "UNILEVERPLC.L": "ULVR.L",
     "SCHNEIDERELECTRIC.PA": "SU.PA", "DIAGEO.L": "DGE.L", "AIRLIQUIDE.PA": "AI.PA",
     "RICHEMONT": "CFR.SW", "HERMESINTERNATIONAL.PA": "RMS.PA", "IBERDROLA.MC": "IBE.MC",
     "ESSILORLUXOTTICA.PA": "EL.PA", "AXA.PA": "CS.PA", "RECKITT BENCKISERGRP.L": "RKT.L",
@@ -318,7 +318,7 @@ def collect(constituents_path: str | Path,
         try:
             q = None
             last_err = None
-            for attempt in range(2):  # 1 ré tentative en cas d'erreur transitoire
+            for attempt in range(3):  # 2 ré tentatives en cas d'erreur transitoire
                 for provider in providers:
                     try:
                         q = provider.fetch(ticker)
