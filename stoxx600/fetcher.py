@@ -90,12 +90,98 @@ class StooqQuoteProvider:
         )
 
 
+YAHOO_ALIASES = {
+    "ASTRAZENECA.L": "AZN.L", "SHELL.L": "SHEL.L", "UNILEVERPLC.L": "ULVR.L",
+    "SCHNEIDERELECTRIC.PA": "SU.PA", "DIAGEO.L": "DGE.L", "AIRLIQUIDE.PA": "AI.PA",
+    "RICHEMONT": "CFR.SW", "HERMESINTERNATIONAL.PA": "RMS.PA", "IBERDROLA.MC": "IBE.MC",
+    "ESSILORLUXOTTICA.PA": "EL.PA", "AXA.PA": "CS.PA", "RECKITT BENCKISERGRP.L": "RKT.L",
+    "BATS.L": "BATS.L", "BRITISHAMERICANTOBACCO.L": "BATS.L", "MERCEDES-BENZGROUP.DE": "MBG.DE",
+    "BCO SANTANDER.MC": "SAN.MC", "BCOBILBAOVIZCAYAARGENTARIA.MC": "BBVA.MC",
+    "SANTANDER.MC": "SAN.MC", "BBVA.MC": "BBVA.MC", "SAFRAN.PA": "SAF.PA",
+    "VINCI.PA": "DG.PA", "BNPPARIBAS.PA": "BNP.PA", "RELXPLC.L": "REL.L",
+    "PROSUS.AS": "PRX.AS", "ANHEUSER-BUSCHINBEV.BR": "ABI.BR", "MUENCHENERRUECK.DE": "MUV2.DE",
+    "INGGRP.AS": "INGA.AS", "COMPASSGRP.L": "CPG.L", "NATIONALGRID.L": "NG.L",
+    "LONDONSTOCKEXCHANGE.L": "LSEG.L", "INDUSTRIADEDISENOTEXTILSA.MC": "ITX.MC",
+    "KERING.PA": "KER.PA", "UNICREDIT.MI": "UCG.MI", "ANGLOAMERICAN.L": "AAL.L",
+    "STELLANTIS.MI": "STLA.MI", "CRH.IR": "CRH.L", "NORDEABANK.FI": "NDA-SE.ST",
+    "LLOYDSBANKINGGRP.L": "LLOY.L", "DANONE.PA": "BN.PA", "ATLASCOPCOA.ST": "ATCO-A.ST",
+    "BAESYSTEMS.L": "BA.L", "INVESTORB.ST": "INVE-B.ST", "FERRARI.MI": "RACE.MI",
+    "FLUTTERENTERTAINMENT.IR": "FLTR.L", "DEUTSCHEBOERSE.DE": "DB1.DE", "DSV.CO": "DSV.CO",
+    "EXPERIAN.L": "EXPN.L", "HOLCIM.SW": "HOLN.SW", "AMADEUSITGROUP.MC": "AMS.MC",
+    "CAPGEMINI.PA": "CAP.PA", "STMICROELECTRONICS.MI": "STMPA.PA", "WOLTERSKLUWER.AS": "WKL.AS",
+    "AHOLDDELHAIZE.AS": "AD.AS", "VOLVOB.ST": "VOLV-B.ST", "DASSAULTSYSTEMS.PA": "DSY.PA",
+    "EQUINOR.OL": "EQNR.OL", "ADIDAS.DE": "ADS.DE", "SAINTGOBAIN.PA": "SGO.PA",
+    "ASHTEADGRP.L": "AHT.L", "BARCLAYS.L": "BARC.L", "ENGIE.PA": "ENGI.PA",
+    "VOLKSWAGENPREF.DE": "VOW3.DE", "VESTASWINDSYSTEMS.CO": "VWS.CO",
+    "SWISSREINSURANCECOMPANY.SW": "SREN.SW", "HEINEKEN.AS": "HEIA.AS", "LEGRAND.PA": "LR.PA",
+    "GIVAUDAN.SW": "GIVN.SW", "EVOLUTION.ST": "EVO.ST", "SCOTTISH&SOUTHERNENERGY.L": "SSE.L",
+    "GENMAB.CO": "GMAB.CO", "E.ON.DE": "EOAN.DE", "HEXAGONB.ST": "HEXA-B.ST",
+    "3IGROUPPLC.L": "III.L", "TESCO.L": "TSCO.L", "HALEON.L": "HLN.L", "MERCK.DE": "MRK.DE",
+    "ASSAABLOY.SW": "ASSA-B.SW", "ORANGE.PA": "ORA.PA", "GENERALI.MI": "G.MI",
+    "NOKIA.HE": "NOKIA.HE", "TELEFONICA.MC": "TEF.MC", "SAMPO.HE": "SAMPO.HE",
+    "CELLNEX.MC": "CLNX.MC", "VODAFONEGRP.L": "VOD.L", "ARGENX.BR": "ARGX.BR",
+    "SANDVIK.ST": "SAND.ST", "KONEB.HE": "KNEB.HE", "VEOLIA.PA": "VIE.PA",
+    "MICHELIN.PA": "ML.PA", "DEUTSCHE BANK.DE": "DBK.DE", "STANDARDCHARTERED.L": "STAN.L",
+    "RENTOKIL.L": "RTO.L", "SOCIETEGENERALE.PA": "GLE.PA", "REPSOL.MC": "REP.MC",
+    "SKANDINAVISKAENSKILDABKA.ST": "SEB-A.ST", "ASMINTERNATIONAL.AS": "ASM.AS",
+    "PUBLICIS.L": "PUB.PA", "PHILIPS.AS": "PHG.AS", "NESTE.HE": "NES1V.HE",
+    "ORSTED.CO": "ORSTED.CO", "DSMFIRMENICH.AS": "DSFIR.AS", "SWISSLIFE.SW": "SLHN.SW",
+    "GEBERIT.SW": "GEBN.SW", "STRAUMANN.SW": "STMN.SW", "NATWEST.L": "NWG.L",
+    "LEGAL&GENERAL.L": "LGEN.L", "UPM.HE": "UPM.HE", "KBC.BR": "KBC.BR",
+    "ERICSSONB.ST": "ERIC-B.ST", "EDENRED.PA": "EDEN.PA", "DAIMLERTRUCK.DE": "DTG.DE",
+    "UMG.AS": "UMG.DE", "FERROVIAL.MC": "FER.MC", "KUEHNE+NAGEL.SW": "KNIN.SW",
+    "CAIXABANK.MC": "CABK.MC", "DNBBANK.OL": "DNB.OL", "DANSKE.CO": "DANSKE.CO",
+    "ROLLSROYCE.L": "RR.L", "SWEDBANK.ST": "SWED-A.ST", "SIEMENSHEALTHINEERS.DE": "SHL.DE",
+    "SWISSCOM.SW": "SCMN.SW", "CARLSBERGB.CO": "CARLB.CO", "EQT.ST": "EQT.ST",
+    "THALES.PA": "HO.PA", "COLOPLASTB.CO": "COLOB.CO", "NIBEINDUSTRIERB.ST": "NIBE-B.ST",
+    "CREDITAGRICOLE.PA": "ACA.PA", "MONCLER.MI": "MONC.MI", "KERRYGRP.IR": "KRZ.IR",
+    "SGS.SW": "SGSN.SW", "VONOVIA.DE": "VNA.DE", "PORSCHE.DE": "P911.DE",
+    "CNHINDUSTRIAL.MI": "CNHI.MI", "AVIVA.L": "AV.L", "SMITH&NEPHEW.L": "SN.L",
+    "SYMRISE.DE": "SY1.DE", "AKZONOBEL.AS": "AKZA.AS", "JULIUSBAER.SW": "BAER.SW",
+    "SONOVA.SW": "SOON.SW", "SVENSKAHANDELSBANKENA.ST": "SHB-A.ST",
+    "ARCELORMITTAL.LU": "MT.AS", "EDP.LS": "EDP.LS", "MTUAERO.DE": "MTX.DE",
+    "INFORMA.L": "INM.L", "HENKELPREF.DE": "HEN3.DE", "BEIERSDORF.DE": "BEI.DE",
+    "IHG.L": "IHG.L", "HANNOVERRUECK.DE": "HNR1.DE", "TERNA.MI": "TRN.MI",
+    "RHEINMETALL.DE": "RHM.DE", "BTGRP.L": "BT-A.L", "BRENNTAG.DE": "BNR.DE",
+    "EPIROCA.ST": "EPI-A.ST", "LINDT&SPRUENGLI.SW": "LISP.SW", "WPP.L": "WPP.L",
+    "SIEMENSENERGY.DE": "ENR.DE", "COMMERZBANK.DE": "CBK.DE", "UCB.BR": "UCB.BR",
+    "FRESENIUS.DE": "FRE.DE", "HEIDELBERG.MATERIALS.DE": "HDD.DE", "SAGEGRP.L": "SGE.L",
+    "HALMA.L": "HAL.L", "ERSTEBANK.VI": "EBS.VI", "SNAM.MI": "SRG.MI",
+    "BURBERRY.L": "BRBY.L", "KPN.AS": "KPN.AS", "VATGROUP.SW": "VATN.SW",
+    "BANKOFIRELAND.BK.IR": "BIRG.IR", "PRYSMIAN.MI": "PRY.MI", "EIFFAGE.PA": "FGR.PA",
+    "QIAGEN.DE": "QIA.DE", "ALFALAVEL.ST": "ALFA.ST", "RYANAIR.IR": "RY4C.IR",
+    "SPIRAX.L": "SPX.L", "TELEPERFORMANCE.PA": "TEP.PA", "NOVOZYMES.CO": "NZYM-B.CO",
+    "CARREFOUR.PA": "CA.PA", "HEINEKENHLDG.AS": "HEIN.AS", "KINGSPAN.IR": "KRX.IR",
+    "NEXT.L": "NXT.L", "CRODA.L": "CRDA.L", "SIGGROUP.SW": "SIG.SW" ,
+    "HENNES&MAURITZB.ST": "HEN3.DE", "SMURFITKAPPA.L": "SKG.L",
+    "PORSCHEAUTOMOBIL.DE": "P911.DE", "SARTORIUS.DE": "SRT.DE", "PKNORLEN.WA": "PKN.WA",
+    "FRESENIUSMEDICAL.DE": "FME.DE", "NNGROUP.AS": "NN.AS", "SODEXO.PA": "SW.PA",
+    "SCHINDLERP.SW": "SCHN.SW", "NORSKHYDRO.OL": "NHY.OL", "BOUYGUES.PA": "EN.PA",
+    "ENTAIN.L": "ENT.L", "LOGITECH.SW": "LOGN.SW", "INTERTEK.L": "ITRK.L",
+    "UNITEDUTILITIES.L": "UU.L", "EXOR.AS": "EXOR.AS", "CENTRICA.L": "CNA.L",
+    "WHITBREAD.L": "WTB.L", "WORLDLINE.PA": "WLN.PA", "COVESTRO.DE": "1COV.DE",
+    "SEVERNTRENT.L": "SVT.L", "MELROSE.L": "MRO.L", "BESEMICONDUCTOR.AS": "BESI.AS",
+    "EUROFINSSCIENTIFIC.PA": "ERF.PA", "ASSOCIATEDBRITISHFOODS.L": "ABF.L",
+    "APMOLLER-MAERSKB.CO": "MAERSK-B.CO", "SWATCH.SW": "UHR.SW", "BOLIDEN.ST": "BOL.ST",
+    "CONTINENTAL.DE": "CON.DE", "FINECOBANK.MI": "FBK.MI", "IMCD.AS": "IMCD.AS",
+    "ELISA.HE": "ELISA.HE", "ALSTOM.PA": "ALO.PA", "RENAULT.PA": "RNO.PA",
+    "SOLVAY.BR": "SOLB.BR", "TRYG.CO": "TRYG.CO", "AEGON.AS": "AGN.AS",
+    "BUREAUVERITAS.PA": "BVI.PA", "MOWI.OL": "MOWI.OL", "STORAENSOR.ST": "STERV-B.ST",
+    "DELIVERYHERO.DE": "DHR.DE", "STJAMES'SPLACE.L": "STJ.L", "METSO.HE": "METSO.HE",
+    "ADMIRALGRP.L": "ADM.L", "JERONIMOMARTINS.LS": "JMT.LS", "ANTOFAGASTA.L": "ANTO.L",
+    "CHRHANSEN.CO": "CHR.CO", "SMITHS.L": "SMIN.L", "AUTOTRADERGROUP.L": "AUTO.L",
+    "PEARSON.L": "PSON.L", "AKERBP.OL": "AKRBP.OL", "PANDORA.CO": "PNDORA.CO",
+    "ACS.MC": "ACS.MC", "PKOBANK.WA": "PKO.WA", "SVENSKACELLULOSA B.ST": "SCA-B.ST",
+}
+
+
 class YahooChartProvider:
     """Fournisseur de secours via l'API chart de Yahoo Finance (sans clé).
 
     Accepte les mêmes symboles que le fichier constituants (ex. ASML.AS, NESN.SW,
-    NOVO-B.CO). Retourne le dernier cours, la fourchette 52 semaines, la performance
-    12 mois et le volume moyen 30 jours.
+    NOVO-B.CO), avec table d'alias pour les cas où le slug diffère du symbole Yahoo
+    (ex. ASTRAZENECA.L -> AZN.L). Retourne le dernier cours, la fourchette 52
+    semaines, la performance 12 mois et le volume moyen 30 jours.
     """
 
     URL = ("https://query1.finance.yahoo.com/v8/finance/chart/{symbol}"
@@ -106,7 +192,8 @@ class YahooChartProvider:
 
     def fetch(self, ticker: str) -> QuoteData:
         import json
-        payload = json.loads(_http_get(self.base_url.format(symbol=ticker)))
+        symbol = YAHOO_ALIASES.get(ticker.upper(), ticker)
+        payload = json.loads(_http_get(self.base_url.format(symbol=symbol)))
         result = (payload.get("chart") or {}).get("result") or []
         if not result:
             raise NetworkUnavailableError(f"pas de données Yahoo pour {ticker!r}")
@@ -231,14 +318,19 @@ def collect(constituents_path: str | Path,
         try:
             q = None
             last_err = None
-            for provider in providers:
-                try:
-                    q = provider.fetch(ticker)
-                    if q.cours is not None:
-                        break
-                except NetworkUnavailableError as exc:
-                    last_err = exc
-                    q = None
+            for attempt in range(2):  # 1 ré tentative en cas d'erreur transitoire
+                for provider in providers:
+                    try:
+                        q = provider.fetch(ticker)
+                        if q.cours is not None:
+                            break
+                    except NetworkUnavailableError as exc:
+                        last_err = exc
+                        q = None
+                if q is not None and q.cours is not None:
+                    break
+                if attempt == 0 and delay:
+                    time.sleep(delay * 2)
             if q is None or q.cours is None:
                 raise last_err or NetworkUnavailableError(f"pas de cours pour {ticker}")
             row["Cours"] = q.cours
