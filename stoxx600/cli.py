@@ -115,16 +115,33 @@ def cmd_collect(args: argparse.Namespace) -> int:
         src = args.out  # reprend les données déjà collectées (avec DateCollecte)
     print("Sources interrogées en parallèle : " + ", ".join(getattr(p, "name", p.__class__.__name__) for p in providers)
           + " (timeout 20 s)")
+    from .fetcher import PRIORITY_TOP20
+    if args.priority == "top20":
+        priority = PRIORITY_TOP20
+    elif args.priority in ("", "none", "aucun"):
+        priority = None
+    else:
+        priority = [t.strip().upper() for t in args.priority.split(",") if t.strip()]
+    if args.no_backup:
+        pass
     try:
         report = collect(src, args.out, providers=providers,
                          limit=args.limit, delay=args.delay, progress=_progress,
-                         max_age_days=args.max_age_jours, force=args.force)
+                         max_age_days=args.max_age_jours, force=args.force,
+                         priority=priority, backup=not args.no_backup)
     except NetworkUnavailableError as exc:
         print(f"Collecte impossible : {exc}", file=sys.stderr)
         return 3
     print(f"Collecte terminée (depuis {src}) : {report.collected} collectées, {report.failed} échecs, "
           f"{report.skipped} ignorées (dont à jour < {args.max_age_jours} j) sur {report.total} "
           f"-> {args.out} | sources utilisées : {", ".join(sorted(report.sources)) or "-"}")
+    if report.backup:
+        print(f"Sauvegarde de l'ancienne version : {report.backup}")
+    if report.integrity_ok is not None:
+        if report.integrity_ok:
+            print(f"Contrôle d'intégrité : OK — toutes les informations connues non modifiées sont conservées")
+        else:
+            print(f"Contrôle d'intégrité : ÉCHEC — valeurs perdues/modifiées : {', '.join(report.integrity_missing)}")
     for err in report.errors[:10]:
         print(f"  - {err}", file=sys.stderr)
     return 0
@@ -184,6 +201,10 @@ def build_parser() -> argparse.ArgumentParser:
                        help="âge max des données conservées sans re-collecte (défaut 10)")
     p_col.add_argument("--force", action="store_true",
                        help="re-collecte même les données récentes")
+    p_col.add_argument("--priority", default="top20",
+                       help="tickers prioritaires : 'top20' (défaut), 'none', ou liste 'T1,T2,...'")
+    p_col.add_argument("--no-backup", action="store_true",
+                       help="désactive la sauvegarde <out>.bak et le contrôle d'intégrité")
     p_col.set_defaults(func=cmd_collect)
 
     p_int = sub.add_parser("interactive", help="mode interactif (menu console)")
