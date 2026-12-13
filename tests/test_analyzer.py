@@ -354,6 +354,26 @@ class TestFetcher(unittest.TestCase):
         self.assertEqual(report.collected, 1)
         self.assertEqual(report.skipped, 0)
 
+    def test_alias_normalization(self):
+        from stoxx600.fetcher import _alias_for
+        self.assertEqual(_alias_for("CIEFINANCIERERICHEMONT.SW"), "CFR.SW")
+        self.assertEqual(_alias_for("AIRBUS.PA"), "AIR.PA")
+        self.assertEqual(_alias_for("HSBC.L"), "HSBA.L")
+        self.assertEqual(_alias_for("ASML.AS"), "ASML.AS")  # pas d'alias -> inchangé
+
+    def test_collect_freshness_from_out_file(self):
+        constituents = "Societe,Ticker,Devise,Secteur\nA,AAA.PA,EUR,Tech\nB,BBB.PA,EUR,Tech\n"
+        with tempfile.TemporaryDirectory() as d:
+            src = Path(d) / "univ.csv"
+            src.write_text(constituents, encoding="utf-8")
+            out = Path(d) / "out.csv"
+            r1 = collect(src, out, providers=[self.FakeProvider()], delay=0, today="2026-12-12")
+            r2 = collect(out, out, providers=[self.FakeProvider()], delay=0,
+                        max_age_days=10, today="2026-12-12")
+        self.assertEqual(r1.collected, 2)
+        self.assertEqual(r2.collected, 0)
+        self.assertEqual(r2.skipped, 2)
+
     def test_universe_coverage(self):
         constituents = (
             "Societe,Ticker,Devise,Secteur,Pays,Poids,Cours,Analystes\n"

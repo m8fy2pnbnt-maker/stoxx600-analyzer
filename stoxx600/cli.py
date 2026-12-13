@@ -109,14 +109,18 @@ def cmd_collect(args: argparse.Namespace) -> int:
             cours = ""
             print(f"[{done}/{total}] {ticker:<22} {statut}{cours}", flush=True)
 
+    from pathlib import Path as _P
+    src = args.constituents
+    if _P(args.out).exists() and _P(args.out).resolve() != _P(args.constituents).resolve():
+        src = args.out  # reprend les données déjà collectées (avec DateCollecte)
     try:
-        report = collect(args.constituents, args.out, providers=providers,
+        report = collect(src, args.out, providers=providers,
                          limit=args.limit, delay=args.delay, progress=_progress,
                          max_age_days=args.max_age_jours, force=args.force)
     except NetworkUnavailableError as exc:
         print(f"Collecte impossible : {exc}", file=sys.stderr)
         return 3
-    print(f"Collecte terminée : {report.collected} collectées, {report.failed} échecs, "
+    print(f"Collecte terminée (depuis {src}) : {report.collected} collectées, {report.failed} échecs, "
           f"{report.skipped} ignorées (dont à jour < {args.max_age_jours} j) sur {report.total} "
           f"-> {args.out}")
     for err in report.errors[:10]:
@@ -161,7 +165,7 @@ def build_parser() -> argparse.ArgumentParser:
                        help="CSV de l'univers des constituants")
     p_col.add_argument("--out", default="data/stoxx600_collected.csv", help="CSV de sortie")
     p_col.add_argument("--limit", type=int, default=None, help="limite le nombre de valeurs (test)")
-    p_col.add_argument("--delay", type=float, default=0.2, help="délai entre requêtes (s)")
+    p_col.add_argument("--delay", type=float, default=0.5, help="délai entre requêtes (s)")
     p_col.add_argument("--provider", choices=["auto", "yahoo", "stooq"], default="auto",
                        help="source de cours : auto = Yahoo Finance puis stooq en secours")
     p_col.add_argument("--quiet", action="store_true",
