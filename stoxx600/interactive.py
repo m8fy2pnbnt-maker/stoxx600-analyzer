@@ -120,19 +120,13 @@ def _menu_collecte(constituents: str, out: str, max_age_days: int, delay: float)
     if not sel:
         print("Aucune sélection valide.")
         return
-    picked = [stale[i] for i in sel]
-    tmp = Path(out).parent / "_collect_selection.csv"
-    fields = list(stale[0].keys())
-    with tmp.open("w", newline="", encoding="utf-8") as fh:
-        w = csv.DictWriter(fh, fieldnames=fields)
-        w.writeheader()
-        w.writerows(picked)
-    print(f"Collecte de {len(picked)} valeur(s)...")
-    report = collect(tmp, out, providers=[YahooChartProvider(), StooqQuoteProvider()],
-                     delay=delay, max_age_days=max_age_days,
+    picked = {stale[i].get("Ticker", "").upper() for i in sel}
+    print(f"Collecte de {len(picked)} valeur(s) sélectionnée(s) (le reste du fichier est conservé)...")
+    report = collect(src, out, providers=[YahooChartProvider(), StooqQuoteProvider()],
+                     delay=delay, max_age_days=max_age_days, only=picked,
                      progress=lambda d, t, tk, st: print(f"[{d}/{t}] {tk:<26} {st}", flush=True))
-    tmp.unlink(missing_ok=True)
-    print(f"Terminé : {report.collected} collectées, {report.failed} échecs -> {out}")
+    print(f"Terminé : {report.collected} collectées, {report.failed} échecs, "
+          f"{report.skipped} conservées/à jour -> {out}")
 
 
 def _menu_analyse(constituents: str, collected: str, reports_dir: str) -> None:

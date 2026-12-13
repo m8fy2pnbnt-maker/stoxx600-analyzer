@@ -349,7 +349,8 @@ def collect(constituents_path: str | Path,
             force: bool = False,
             today: Optional[str] = None,
             priority: Optional[list] = None,
-            backup: bool = True) -> CollectReport:
+            backup: bool = True,
+            only: Optional[set] = None) -> CollectReport:
     """Collecte les données pour tous les constituants et écrit le CSV fusionné.
 
     - constituents_path : CSV avec au minimum Societe, Ticker, Devise, Secteur
@@ -370,6 +371,9 @@ def collect(constituents_path: str | Path,
     - backup            : si True, copie le fichier de sortie existant vers '<out>.bak'
                           avant toute modification, puis vérifie en fin de collecte
                           qu'aucune information connue n'a été perdue (integrity_*)
+    - only              : si renseigné, seules ces valeurs (set de tickers) sont
+                          re-collectées ; les autres lignes du fichier sont conservées
+                          telles quelles (statut 'conservée')
     """
     constituents_path = Path(constituents_path)
     out_path = Path(out_path)
@@ -417,6 +421,12 @@ def collect(constituents_path: str | Path,
             done += 1
             if progress:
                 progress(done, report.total, "(sans ticker)", "ignoré")
+            continue
+        if only is not None and ticker.upper() not in only:
+            report.skipped += 1
+            done += 1
+            if progress:
+                progress(done, report.total, ticker, "conservée")
             continue
         date_col = (row.get("DateCollecte") or "").strip()
         if not force and date_col:
