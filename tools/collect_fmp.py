@@ -39,8 +39,12 @@ BASE = "https://financialmodelingprep.com/stable"
 
 def http_json(url: str, timeout: float = 20.0):
     req = urllib.request.Request(url, headers={"User-Agent": "stoxx600-analyzer/3.0"})
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        return json.loads(resp.read().decode("utf-8"))
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        body = exc.read().decode("utf-8", errors="replace")[:300]
+        raise RuntimeError(f"HTTP {exc.code} sur {url.split('?')[0]} : {body}") from exc
 
 
 def search_symbol(query: str, api_key: str) -> str | None:
@@ -141,14 +145,20 @@ def main() -> int:
               "(compte gratuit sur financialmodelingprep.com).", file=sys.stderr)
         return 2
 
-    try:
-        test = http_json(f"{BASE}/quote?symbol=AAPL&apikey={args.api_key}")
-        if not test or (isinstance(test, dict) and test.get("Error Message")):
-            print(f"Erreur FMP (clé invalide ou quota dépassé) : {test}", file=sys.stderr)
-            return 2
-        print("Clé FMP valide.")
-    except urllib.error.HTTPError as exc:
-        print(f"Erreur HTTP FMP {exc.code} : vérifiez votre clé API.", file=sys.stderr)
+    for base in (BASE, "https://financialmodelingprep.com/api/v3"):
+        try:
+            test = http_json(f"{base}/quote?symbol=AAPL&apikey={args.api_key}" if base.endswith("stable")
+                             else f"{base}/quote/AAPL?apikey={args.api_key}")
+            if test and not (isinstance(test, dict) and test.get("Error Message")):
+                print(f"Clé FMP valide (test OK sur {base}).")
+                break
+            print(f"Réponse FMP sur {base} : {test}", file=sys.stderr)
+        except RuntimeError as exc:
+            print(f"{exc}", file=sys.stderr)
+    else:
+        print("Échec de validation de la clé FMP sur /stable/ et /api/v3/ — "
+              "clé invalide/révoquée ou quota dépassé. Révoquez l'ancienne clé et créez-en une nouvelle.",
+              file=sys.stderr)
         return 2
 
     src = merge_base(args.constituents, args.out) if Path(args.out).exists() else args.constituents
