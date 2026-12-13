@@ -111,12 +111,14 @@ def cmd_collect(args: argparse.Namespace) -> int:
 
     try:
         report = collect(args.constituents, args.out, providers=providers,
-                         limit=args.limit, delay=args.delay, progress=_progress)
+                         limit=args.limit, delay=args.delay, progress=_progress,
+                         max_age_days=args.max_age_days, force=args.force)
     except NetworkUnavailableError as exc:
         print(f"Collecte impossible : {exc}", file=sys.stderr)
         return 3
-    print(f"Collecte terminée : {report.collected}/{report.total} valeurs collectées, "
-          f"{report.failed} échecs, {report.skipped} ignorées -> {args.out}")
+    print(f"Collecte terminée : {report.collected} collectées, {report.failed} échecs, "
+          f"{report.skipped} ignorées (dont à jour < {args.max_age_days} j) sur {report.total} "
+          f"-> {args.out}")
     for err in report.errors[:10]:
         print(f"  - {err}", file=sys.stderr)
     return 0
@@ -164,6 +166,10 @@ def build_parser() -> argparse.ArgumentParser:
                        help="source de cours : auto = Yahoo Finance puis stooq en secours")
     p_col.add_argument("--quiet", action="store_true",
                        help="désactive l'affichage de la progression")
+    p_col.add_argument("--max-age-jours", type=int, default=10,
+                       help="âge max des données conservées sans re-collecte (défaut 10)")
+    p_col.add_argument("--force", action="store_true",
+                       help="re-collecte même les données récentes")
     p_col.set_defaults(func=cmd_collect)
 
     p_tpl = sub.add_parser("template", help="affiche un modèle de fichier CSV")
