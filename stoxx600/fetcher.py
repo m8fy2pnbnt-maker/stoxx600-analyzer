@@ -38,7 +38,7 @@ class QuoteData:
     volume: Optional[float] = None
 
 
-def _http_get(url: str, timeout: float = 30.0) -> str:
+def _http_get(url: str, timeout: float = 20.0) -> str:
     req = urllib.request.Request(url, headers={"User-Agent": "stoxx600-analyzer/2.0"})
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
@@ -56,6 +56,8 @@ class StooqQuoteProvider:
     Retourne le dernier cours de clôture, la fourchette 52 semaines,
     la performance 12 mois et le volume moyen 30 jours.
     """
+
+    name = "stooq.com"
 
     BASE_URL = "https://stooq.com/q/d/l/?s={symbol}&i=d"
 
@@ -201,6 +203,7 @@ def _alias_for(ticker: str) -> str:
 
 
 class YahooChartProvider:
+    name = "Yahoo Finance"
     """Fournisseur de secours via l'API chart de Yahoo Finance (sans clé).
 
     Accepte les mêmes symboles que le fichier constituants (ex. ASML.AS, NESN.SW,
@@ -296,6 +299,31 @@ class CollectReport:
     failed: int = 0
     skipped: int = 0
     errors: list = field(default_factory=list)
+    sources: set = field(default_factory=set)
+
+
+
+def _fetch_parallel(providers: list, ticker: str, timeout: float = 25.0):
+    """Interroge tous les fournisseurs en parallèle, retourne (QuoteData, nom_source)
+    de la première source qui répond avec un cours (les autres requêtes sont annulées)."""
+    from concurrent.futures import ThreadPoolExecutor, as_completed
+    ex = ThreadPoolExecutor(max_workers=max(1, len(providers)))
+    try:
+        futures = {ex.submit(p.fetch, ticker): p for p in providers}
+        try:
+            for fut in as_completed(futures, timeout=timeout):
+                provider = futures[fut]
+                try:
+                    q = fut.result()
+                    if q.cours is not None:
+                        return q, getattr(provider, "name", provider.__class__.__name__)
+                except Exception:
+                    continue
+        except TimeoutError:
+            pass
+        return None, None
+    finally:
+        ex.shutdown(wait=False, cancel_futures=True)  # ne bloque pas sur les requêtes lentes
 
 
 def collect(constituents_path: str | Path,
@@ -374,18 +402,13 @@ def collect(constituents_path: str | Path,
                 pass  # date illisible -> on re-collecte
         try:
             q = None
+            source = None
             last_err = None
             for attempt in range(3):  # 2 ré tentatives en cas d'erreur transitoire
-                for provider in providers:
-                    try:
-                        q = provider.fetch(ticker)
-                        if q.cours is not None:
-                            break
-                    except NetworkUnavailableError as exc:
-                        last_err = exc
-                        q = None
+                q, source = _fetch_parallel(providers, ticker, timeout=20.0 + 5.0)
                 if q is not None and q.cours is not None:
                     break
+                last_err = last_err or NetworkUnavailableError("toutes les sources ont échoué")
                 if attempt < 2 and delay:
                     time.sleep(delay * (2 ** (attempt + 1)))  # backoff exponentiel
             if q is None or q.cours is None:
@@ -402,8 +425,10 @@ def collect(constituents_path: str | Path,
                     if v is not None and (row.get(k) in (None, "")):
                         row[k] = v
             report.collected += 1
+            if source:
+                report.sources.add(source)
             network_failures = 0
-            status = "ok"
+            status = f"ok ({source})" if source else "ok"
         except NetworkUnavailableError as exc:
             network_failures += 1
             if network_failures >= 3 and report.collected == 0:

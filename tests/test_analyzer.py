@@ -320,7 +320,7 @@ class TestFetcher(unittest.TestCase):
         self.assertEqual(len(events), 3)
         self.assertEqual(events[-1][0], 3)
         self.assertEqual(events[-1][1], 3)
-        self.assertEqual(events[0][3], "ok")
+        self.assertTrue(events[0][3].startswith("ok"))
         self.assertEqual(events[2][3], "ignoré")
 
     def test_collect_skip_fresh_data(self):
@@ -405,6 +405,45 @@ class TestFetcher(unittest.TestCase):
             run_interactive()  # doit quitter sans erreur
         finally:
             builtins.input = original
+
+    def test_collect_parallel_sources(self):
+        import time as _time
+        from stoxx600.fetcher import _fetch_parallel
+
+        class SlowFail(StooqQuoteProvider):
+            name = "source-lente"
+            def fetch(self, ticker):
+                _time.sleep(1.5)
+                from stoxx600.fetcher import NetworkUnavailableError
+                raise NetworkUnavailableError("trop lent")
+
+        class FastOk(StooqQuoteProvider):
+            name = "source-rapide"
+            def fetch(self, ticker):
+                return QuoteData(cours=99.0, plus_haut_52=100.0, plus_bas_52=90.0,
+                                 perf_12m=5.0, volume=500.0)
+
+        t0 = _time.time()
+        q, source = _fetch_parallel([SlowFail(), FastOk()], "XXX.PA", timeout=25.0)
+        elapsed = _time.time() - t0
+        self.assertEqual(q.cours, 99.0)
+        self.assertEqual(source, "source-rapide")
+        self.assertLess(elapsed, 1.4)  # le lent n'attend pas
+
+        constituents = "Societe,Ticker,Devise,Secteur\nA,AAA.PA,EUR,Tech\n"
+        with tempfile.TemporaryDirectory() as d:
+            src = Path(d) / "u.csv"
+            src.write_text(constituents, encoding="utf-8")
+            out = Path(d) / "o.csv"
+            report = collect(src, out, providers=[SlowFail(), FastOk()], delay=0)
+            self.assertEqual(report.collected, 1)
+            self.assertIn("source-rapide", report.sources)
+
+    def test_http_timeout_20s(self):
+        import inspect
+        from stoxx600 import fetcher as fm
+        sig = inspect.signature(fm._http_get)
+        self.assertEqual(sig.parameters["timeout"].default, 20.0)
 
     def test_universe_coverage(self):
         constituents = (
