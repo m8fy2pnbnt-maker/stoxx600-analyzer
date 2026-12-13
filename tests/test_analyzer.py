@@ -303,6 +303,26 @@ class TestFetcher(unittest.TestCase):
             self.assertEqual(report.collected, 1)
             self.assertIn("10.0", out.read_text(encoding="utf-8"))
 
+    def test_collect_progress_callback(self):
+        events = []
+        constituents = (
+            "Societe,Ticker,Devise,Secteur\n"
+            "A,AAA.PA,EUR,Technologie\n"
+            "B,BBB.PA,EUR,Santé\n"
+            "C,,EUR,Santé\n"
+        )
+        with tempfile.TemporaryDirectory() as d:
+            src = Path(d) / "univ.csv"
+            src.write_text(constituents, encoding="utf-8")
+            out = Path(d) / "out.csv"
+            collect(src, out, providers=[self.FakeProvider()], delay=0,
+                    progress=lambda done, total, ticker, statut: events.append((done, total, ticker, statut)))
+        self.assertEqual(len(events), 3)
+        self.assertEqual(events[-1][0], 3)
+        self.assertEqual(events[-1][1], 3)
+        self.assertEqual(events[0][3], "ok")
+        self.assertEqual(events[2][3], "ignoré")
+
     def test_universe_coverage(self):
         constituents = (
             "Societe,Ticker,Devise,Secteur,Pays,Poids,Cours,Analystes\n"

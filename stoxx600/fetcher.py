@@ -279,7 +279,8 @@ def collect(constituents_path: str | Path,
             fundamentals_provider: Optional[FundamentalsProvider] = None,
             limit: Optional[int] = None,
             delay: float = 0.2,
-            providers: Optional[list] = None) -> CollectReport:
+            providers: Optional[list] = None,
+            progress=None) -> CollectReport:
     """Collecte les données pour tous les constituants et écrit le CSV fusionné.
 
     - constituents_path : CSV avec au minimum Societe, Ticker, Devise, Secteur
@@ -289,6 +290,9 @@ def collect(constituents_path: str | Path,
                           (par défaut : Yahoo Finance puis stooq)
     - limit             : limite le nombre de valeurs (utile pour un test)
     - delay             : pause entre deux requêtes (politesse envers la source)
+    - progress          : callback optionnel appelé après chaque valeur :
+                          progress(done, total, ticker, statut) où statut est
+                          "ok", "échec" ou "ignoré"
     """
     constituents_path = Path(constituents_path)
     out_path = Path(out_path)
@@ -310,10 +314,14 @@ def collect(constituents_path: str | Path,
     rows = base_rows[:limit] if limit else base_rows
     report.total = len(rows)
     network_failures = 0
+    done = 0
     for row in rows:
         ticker = (row.get("Ticker") or "").strip()
         if not ticker:
             report.skipped += 1
+            done += 1
+            if progress:
+                progress(done, report.total, "(sans ticker)", "ignoré")
             continue
         try:
             q = None
@@ -345,15 +353,21 @@ def collect(constituents_path: str | Path,
                         row[k] = v
             report.collected += 1
             network_failures = 0
+            status = "ok"
         except NetworkUnavailableError as exc:
             network_failures += 1
             if network_failures >= 3 and report.collected == 0:
                 raise
             report.failed += 1
             report.errors.append(f"{ticker}: {exc}")
+            status = "échec"
         except Exception as exc:  # valeur indisponible côté source
             report.failed += 1
             report.errors.append(f"{ticker}: {exc}")
+            status = "échec"
+        done += 1
+        if progress:
+            progress(done, report.total, ticker, status)
         if delay:
             time.sleep(delay)
 
