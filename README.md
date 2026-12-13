@@ -104,6 +104,19 @@ python3 -m stoxx600 interactive
 python3 -m unittest discover -s tests
 ```
 
+### Collecte des fondamentaux via FMP (clé API requise)
+
+```bash
+# 1. Créer un compte gratuit sur https://site.financialmodelingprep.com et récupérer la clé
+# 2. Lancer la collecte (ex. top 20, puis les 600)
+export FMP_API_KEY=votre_cle          # Windows : set FMP_API_KEY=votre_cle
+python tools/collect_fmp.py --limit 20 --delay 1.0
+python tools/collect_fmp.py --delay 1.0
+```
+Remplit : Objectif, Achats/Conserve/Vente (depuis le rating), Analystes, PER, PERF, ROE,
+MargeOp, MargeNette, Croissance, Dette (nette/capi %), Rendement, Bêta, Capi.
+Sauvegarde `.bak` + contrôle d'intégrité inclus. `--only TTE.PA,SAP.DE` pour cibler.
+
 ## Limites des données collectées automatiquement
 
 La collecte gratuite (Yahoo/stooq) fournit : cours, fourchette 52 semaines, performance
