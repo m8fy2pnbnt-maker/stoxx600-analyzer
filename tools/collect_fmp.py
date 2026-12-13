@@ -45,18 +45,18 @@ def http_json(url: str, timeout: float = 20.0):
 
 def fetch_fundamentals(symbol: str, api_key: str) -> dict:
     out = {}
-    sym = _alias_for(symbol).split(".")[0]  # FMP utilise le ticker sans suffixe
-    try:
-        q = http_json(f"{BASE}/quote/{sym}?apikey={api_key}")
-        if q:
-            q = q[0]
-            out["Cours"] = q.get("price")
-            out["Capi"] = round(q.get("marketCap", 0) / 1e6, 1) if q.get("marketCap") else None  # en M
-            out["PER"] = q.get("pe")
-            out["Beta"] = q.get("beta")
-            out["Volume"] = q.get("avgVolume")
-    except Exception:
-        pass
+    sym = _alias_for(symbol)  # FMP attend le symbole complet avec suffixe (GSK.L, SAP.DE...)
+    q = http_json(f"{BASE}/quote/{sym}?apikey={api_key}")
+    if not q:
+        raise RuntimeError(f"FMP: aucun quote pour {sym}")
+    if isinstance(q, dict) and q.get("Error Message"):
+        raise RuntimeError(f"FMP: {q['Error Message']}")
+    q = q[0]
+    out["Cours"] = q.get("price")
+    out["Capi"] = round(q.get("marketCap", 0) / 1e6, 1) if q.get("marketCap") else None  # en M
+    out["PER"] = q.get("pe")
+    out["Beta"] = q.get("beta")
+    out["Volume"] = q.get("avgVolume")
     try:
         pt = http_json(f"{BASE}/price-target/{sym}?apikey={api_key}")
         if pt:
@@ -122,6 +122,16 @@ def main() -> int:
     if not args.api_key:
         print("Erreur : indiquez --api-key ou définissez FMP_API_KEY "
               "(compte gratuit sur financialmodelingprep.com).", file=sys.stderr)
+        return 2
+
+    try:
+        test = http_json(f"{BASE}/quote/AAPL?apikey={args.api_key}")
+        if not test or (isinstance(test, dict) and test.get("Error Message")):
+            print(f"Erreur FMP (clé invalide ou quota dépassé) : {test}", file=sys.stderr)
+            return 2
+        print("Clé FMP valide.")
+    except urllib.error.HTTPError as exc:
+        print(f"Erreur HTTP FMP {exc.code} : vérifiez votre clé API.", file=sys.stderr)
         return 2
 
     src = merge_base(args.constituents, args.out) if Path(args.out).exists() else args.constituents
