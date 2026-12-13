@@ -35,6 +35,20 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from stoxx600.fetcher import _alias_for, merge_base, _check_integrity  # noqa: E402
 
 BASE = "https://financialmodelingprep.com/stable"
+V3 = "https://financialmodelingprep.com/api/v3"
+
+
+def fmp_call(ep: str, sym: str, api_key: str, extra: str = ""):
+    """Appelle un endpoint FMP : /stable/ d'abord, repli /api/v3/ si HTTP 402
+    (le tier gratuit couvre /api/v3/ pour les marchés globaux)."""
+    try:
+        return http_json(f"{BASE}/{ep}?symbol={sym}{extra}&apikey={api_key}")
+    except RuntimeError as exc:
+        if "402" in str(exc):
+            extra_q = extra.lstrip("&")
+            sep = "&" if extra_q else ""
+            return http_json(f"{V3}/{ep}/{sym}?{extra_q}{sep}apikey={api_key}")
+        raise
 
 
 def http_json(url: str, timeout: float = 20.0):
@@ -61,13 +75,13 @@ def search_symbol(query: str, api_key: str) -> str | None:
 def fetch_fundamentals(symbol: str, api_key: str) -> dict:
     out = {}
     sym = _alias_for(symbol)  # FMP attend le symbole complet avec suffixe (GSK.L, SAP.DE...)
-    q = http_json(f"{BASE}/quote?symbol={sym}&apikey={api_key}")
+    q = fmp_call("quote", sym, api_key)
     if not q or (isinstance(q, dict) and q.get("Error Message")):
         # repli : recherche de symbole par nom
         alt = search_symbol(symbol.split(".")[0], api_key)
         if alt and alt != sym:
             sym = alt
-            q = http_json(f"{BASE}/quote?symbol={sym}&apikey={api_key}")
+            q = fmp_call("quote", sym, api_key)
     if not q:
         raise RuntimeError(f"FMP: aucun quote pour {sym}")
     if isinstance(q, dict) and q.get("Error Message"):
@@ -79,13 +93,13 @@ def fetch_fundamentals(symbol: str, api_key: str) -> dict:
     out["Beta"] = q.get("beta")
     out["Volume"] = q.get("avgVolume")
     try:
-        pt = http_json(f"{BASE}/price-target?symbol={sym}&apikey={api_key}")
+        pt = fmp_call("price-target", sym, api_key)
         if pt:
             out["Objectif"] = pt[0].get("priceTargetAverage") or pt[0].get("priceTargetMean")
     except Exception:
         pass  # endpoint parfois payant selon le plan
     try:
-        r = http_json(f"{BASE}/ratios-ttm?symbol={sym}&apikey={api_key}")
+        r = fmp_call("ratios-ttm", sym, api_key)
         if r:
             r = r[0]
             out["PERF"] = r.get("peRatioTTM") and None  # placeholder, voir forward ci-dessous
@@ -98,15 +112,15 @@ def fetch_fundamentals(symbol: str, api_key: str) -> dict:
     except Exception:
         pass
     try:
-        fwd = http_json(f"{BASE}/ratios?symbol={sym}&period=annual&apikey={api_key}")
+        fwd = fmp_call("ratios", sym, api_key, extra="&period=annual")
         # PER forward approximé via quote forwardPE si dispo
-        q2 = http_json(f"{BASE}/quote?symbol={sym}&apikey={api_key}")
+        q2 = fmp_call("quote", sym, api_key)
         if q2:
             out["PERF"] = q2[0].get("forwardPE")
     except Exception:
         pass
     try:
-        bs = http_json(f"{BASE}/balance-sheet-statement?symbol={sym}&limit=1&apikey={api_key}")
+        bs = fmp_call("balance-sheet-statement", sym, api_key, extra="&limit=1")
         if bs and out.get("Capi"):
             b = bs[0]
             net_debt = (b.get("totalDebt") or 0) - (b.get("cashAndCashEquivalents") or 0)
@@ -114,7 +128,7 @@ def fetch_fundamentals(symbol: str, api_key: str) -> dict:
     except Exception:
         pass
     try:
-        rating = http_json(f"{BASE}/rating?symbol={sym}&apikey={api_key}")
+        rating = fmp_call("rating", sym, api_key)
         if rating:
             rt = rating[0].get("rating", "")
             # conversion approchée : 1 analyste = 1 avis
