@@ -104,6 +104,14 @@ python3 -m stoxx600 interactive
 python3 -m unittest discover -s tests
 ```
 
+## Limites des données collectées automatiquement
+
+La collecte gratuite (Yahoo/stooq) fournit : cours, fourchette 52 semaines, performance
+12 mois, volume. **L'analyse complète (score + avis) exige en plus** : Objectif de cours,
+Achats/Conserve/Vente (consensus), PER, ROE, marges, dette, rendement, bêta — à renseigner
+depuis une source de fondamentaux (hook `FundamentalsProvider`, ex. FMP avec clé API) ou à
+saisir dans le CSV. Sans ces champs, la valeur est ignorée par `analyze --skip-incomplete`.
+
 ## Collecte automatique des 600 constituants
 
 La commande `collect` parcourt l'univers (`data/stoxx600_full.csv`, liste officielle STOXX) et
