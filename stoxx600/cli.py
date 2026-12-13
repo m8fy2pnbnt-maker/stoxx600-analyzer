@@ -112,12 +112,12 @@ def cmd_collect(args: argparse.Namespace) -> int:
     try:
         report = collect(args.constituents, args.out, providers=providers,
                          limit=args.limit, delay=args.delay, progress=_progress,
-                         max_age_days=args.max_age_days, force=args.force)
+                         max_age_days=args.max_age_jours, force=args.force)
     except NetworkUnavailableError as exc:
         print(f"Collecte impossible : {exc}", file=sys.stderr)
         return 3
     print(f"Collecte terminée : {report.collected} collectées, {report.failed} échecs, "
-          f"{report.skipped} ignorées (dont à jour < {args.max_age_days} j) sur {report.total} "
+          f"{report.skipped} ignorées (dont à jour < {args.max_age_jours} j) sur {report.total} "
           f"-> {args.out}")
     for err in report.errors[:10]:
         print(f"  - {err}", file=sys.stderr)
