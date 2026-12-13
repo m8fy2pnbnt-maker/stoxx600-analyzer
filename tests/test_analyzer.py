@@ -303,6 +303,57 @@ class TestFetcher(unittest.TestCase):
             self.assertEqual(report.collected, 1)
             self.assertIn("10.0", out.read_text(encoding="utf-8"))
 
+    def test_collect_progress_callback(self):
+        events = []
+        constituents = (
+            "Societe,Ticker,Devise,Secteur\n"
+            "A,AAA.PA,EUR,Technologie\n"
+            "B,BBB.PA,EUR,Santé\n"
+            "C,,EUR,Santé\n"
+        )
+        with tempfile.TemporaryDirectory() as d:
+            src = Path(d) / "univ.csv"
+            src.write_text(constituents, encoding="utf-8")
+            out = Path(d) / "out.csv"
+            collect(src, out, providers=[self.FakeProvider()], delay=0,
+                    progress=lambda done, total, ticker, statut: events.append((done, total, ticker, statut)))
+        self.assertEqual(len(events), 3)
+        self.assertEqual(events[-1][0], 3)
+        self.assertEqual(events[-1][1], 3)
+        self.assertEqual(events[0][3], "ok")
+        self.assertEqual(events[2][3], "ignoré")
+
+    def test_collect_skip_fresh_data(self):
+        constituents = (
+            "Societe,Ticker,Devise,Secteur,DateCollecte,Cours\n"
+            "Recente,REC.PA,EUR,Technologie,2026-12-10,50.0\n"   # 2 jours -> conservée
+            "Ancienne,ANC.PA,EUR,Technologie,2026-11-01,50.0\n"   # 41 jours -> re-collectée
+            "SansDate,NOD.PA,EUR,Technologie,,50.0\n"             # pas de date -> collectée
+        )
+        with tempfile.TemporaryDirectory() as d:
+            src = Path(d) / "univ.csv"
+            src.write_text(constituents, encoding="utf-8")
+            out = Path(d) / "out.csv"
+            report = collect(src, out, providers=[self.FakeProvider()], delay=0,
+                             max_age_days=10, today="2026-12-12")
+            content = out.read_text(encoding="utf-8")
+        self.assertEqual(report.collected, 2)
+        self.assertEqual(report.skipped, 1)
+        self.assertIn("REC.PA,EUR,Technologie,2026-12-10,50.0", content)  # inchangée
+        self.assertIn("ANC.PA,EUR,Technologie,2026-12-12,42.0", content)  # re-collectée + datée
+        self.assertIn("NOD.PA,EUR,Technologie,2026-12-12,42.0", content)
+
+    def test_collect_force_recollects_fresh(self):
+        constituents = "Societe,Ticker,Devise,Secteur,DateCollecte\nA,AAA.PA,EUR,Tech,2026-12-12\n"
+        with tempfile.TemporaryDirectory() as d:
+            src = Path(d) / "univ.csv"
+            src.write_text(constituents, encoding="utf-8")
+            out = Path(d) / "out.csv"
+            report = collect(src, out, providers=[self.FakeProvider()], delay=0,
+                             force=True, today="2026-12-12")
+        self.assertEqual(report.collected, 1)
+        self.assertEqual(report.skipped, 0)
+
     def test_universe_coverage(self):
         constituents = (
             "Societe,Ticker,Devise,Secteur,Pays,Poids,Cours,Analystes\n"

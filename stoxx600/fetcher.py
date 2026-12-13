@@ -20,6 +20,7 @@ import time
 import urllib.request
 import urllib.error
 from dataclasses import dataclass, field
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Iterable, Optional
 
@@ -279,7 +280,11 @@ def collect(constituents_path: str | Path,
             fundamentals_provider: Optional[FundamentalsProvider] = None,
             limit: Optional[int] = None,
             delay: float = 0.2,
-            providers: Optional[list] = None) -> CollectReport:
+            providers: Optional[list] = None,
+            progress=None,
+            max_age_days: int = 10,
+            force: bool = False,
+            today: Optional[str] = None) -> CollectReport:
     """Collecte les données pour tous les constituants et écrit le CSV fusionné.
 
     - constituents_path : CSV avec au minimum Societe, Ticker, Devise, Secteur
@@ -289,6 +294,13 @@ def collect(constituents_path: str | Path,
                           (par défaut : Yahoo Finance puis stooq)
     - limit             : limite le nombre de valeurs (utile pour un test)
     - delay             : pause entre deux requêtes (politesse envers la source)
+    - progress          : callback optionnel appelé après chaque valeur :
+                          progress(done, total, ticker, statut) où statut est
+                          "ok", "échec", "ignoré" ou "à jour"
+    - max_age_days      : âge maximal des données conservées sans re-collecte
+                          (colonne DateCollecte, format AAAA-MM-JJ) ; défaut 10 jours
+    - force             : si True, re-collecte même les données récentes
+    - today             : date du jour (AAAA-MM-JJ) pour les tests ; défaut : aujourd'hui
     """
     constituents_path = Path(constituents_path)
     out_path = Path(out_path)
@@ -301,20 +313,41 @@ def collect(constituents_path: str | Path,
         base_rows = list(reader)
 
     report = CollectReport(total=len(base_rows))
-    extra_fields = ["Cours", "PlusHaut52", "PlusBas52", "Perf12M", "Volume",
+    extra_fields = ["DateCollecte", "Cours", "PlusHaut52", "PlusBas52", "Perf12M", "Volume",
                     "Objectif", "Achats", "Conserve", "Vente", "Analystes",
                     "PER", "PERF", "ROE", "MargeOp", "MargeNette", "Croissance",
                     "Dette", "Rendement", "Beta", "Capi"]
     fields = list(dict.fromkeys(list(base_fields) + extra_fields))
 
+    if today is None:
+        today = datetime.now(timezone.utc).date().isoformat()
+    today_date = datetime.strptime(today, "%Y-%m-%d").date()
+    max_age = timedelta(days=max_age_days)
+
     rows = base_rows[:limit] if limit else base_rows
     report.total = len(rows)
     network_failures = 0
+    done = 0
     for row in rows:
         ticker = (row.get("Ticker") or "").strip()
         if not ticker:
             report.skipped += 1
+            done += 1
+            if progress:
+                progress(done, report.total, "(sans ticker)", "ignoré")
             continue
+        date_col = (row.get("DateCollecte") or "").strip()
+        if not force and date_col:
+            try:
+                collected_on = datetime.strptime(date_col, "%Y-%m-%d").date()
+                if today_date - collected_on <= max_age:
+                    report.skipped += 1
+                    done += 1
+                    if progress:
+                        progress(done, report.total, ticker, "à jour")
+                    continue
+            except ValueError:
+                pass  # date illisible -> on re-collecte
         try:
             q = None
             last_err = None
@@ -333,6 +366,7 @@ def collect(constituents_path: str | Path,
                     time.sleep(delay * 2)
             if q is None or q.cours is None:
                 raise last_err or NetworkUnavailableError(f"pas de cours pour {ticker}")
+            row["DateCollecte"] = today
             row["Cours"] = q.cours
             row["PlusHaut52"] = q.plus_haut_52 or row.get("PlusHaut52", "")
             row["PlusBas52"] = q.plus_bas_52 or row.get("PlusBas52", "")
@@ -345,15 +379,21 @@ def collect(constituents_path: str | Path,
                         row[k] = v
             report.collected += 1
             network_failures = 0
+            status = "ok"
         except NetworkUnavailableError as exc:
             network_failures += 1
             if network_failures >= 3 and report.collected == 0:
                 raise
             report.failed += 1
             report.errors.append(f"{ticker}: {exc}")
+            status = "échec"
         except Exception as exc:  # valeur indisponible côté source
             report.failed += 1
             report.errors.append(f"{ticker}: {exc}")
+            status = "échec"
+        done += 1
+        if progress:
+            progress(done, report.total, ticker, status)
         if delay:
             time.sleep(delay)
 
