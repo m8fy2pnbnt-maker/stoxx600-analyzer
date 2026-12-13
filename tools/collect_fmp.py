@@ -47,7 +47,14 @@ def fmp_call(ep: str, sym: str, api_key: str, extra: str = ""):
         if "402" in str(exc):
             extra_q = extra.lstrip("&")
             sep = "&" if extra_q else ""
-            return http_json(f"{V3}/{ep}/{sym}?{extra_q}{sep}apikey={api_key}")
+            try:
+                return http_json(f"{V3}/{ep}/{sym}?{extra_q}{sep}apikey={api_key}")
+            except RuntimeError as exc2:
+                if "403" in str(exc2) or "402" in str(exc2):
+                    raise RuntimeError(
+                        f"endpoint payant requis hors US (stable: 402, v3: 403) — "
+                        f"plan FMP payant nécessaire pour {sym}") from exc2
+                raise
         raise
 
 
@@ -195,7 +202,7 @@ def main() -> int:
         shutil.copy2(out_path, str(out_path) + ".bak")
         print(f"Sauvegarde : {out_path}.bak")
 
-    done = ok = fail = 0
+    done = ok = fail = payant = 0
     touched = set()
     for row in rows:
         ticker = (row.get("Ticker") or "").strip()
@@ -212,8 +219,13 @@ def main() -> int:
                 touched.add(ticker.upper())
             print(f"[{done}/{len(rows)}] {ticker:<26} {'ok' if f else 'rien'}", flush=True)
         except Exception as exc:
-            fail += 1
-            print(f"[{done}/{len(rows)}] {ticker:<26} échec: {str(exc)[:60]}", flush=True)
+            msg = str(exc)
+            if "plan FMP payant" in msg:
+                payant += 1
+                print(f"[{done}/{len(rows)}] {ticker:<26} plan payant requis (hors US gratuit)", flush=True)
+            else:
+                fail += 1
+                print(f"[{done}/{len(rows)}] {ticker:<26} échec: {msg[:60]}", flush=True)
         if args.delay:
             time.sleep(args.delay)
 
@@ -223,7 +235,7 @@ def main() -> int:
         w.writeheader()
         w.writerows(rows)
     ok_int, missing = _check_integrity(prev, out_path, touched)
-    print(f"Terminé : {ok} avec fondamentaux, {fail} échecs -> {out_path}")
+    print(f"Terminé : {ok} avec fondamentaux, {fail} échecs, {payant} nécessitent un plan payant -> {out_path}")
     print(f"Contrôle d'intégrité : {'OK' if ok_int else 'ÉCHEC ' + str(missing)}")
     return 0
 
