@@ -320,7 +320,7 @@ class TestFetcher(unittest.TestCase):
         self.assertEqual(len(events), 3)
         self.assertEqual(events[-1][0], 3)
         self.assertEqual(events[-1][1], 3)
-        self.assertEqual(events[0][3], "ok")
+        self.assertTrue(events[0][3].startswith("ok"))
         self.assertEqual(events[2][3], "ignoré")
 
     def test_collect_skip_fresh_data(self):

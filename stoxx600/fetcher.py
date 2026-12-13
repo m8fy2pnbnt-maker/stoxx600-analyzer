@@ -307,7 +307,8 @@ def _fetch_parallel(providers: list, ticker: str, timeout: float = 25.0):
     """Interroge tous les fournisseurs en parallèle, retourne (QuoteData, nom_source)
     de la première source qui répond avec un cours (les autres requêtes sont annulées)."""
     from concurrent.futures import ThreadPoolExecutor, as_completed
-    with ThreadPoolExecutor(max_workers=max(1, len(providers))) as ex:
+    ex = ThreadPoolExecutor(max_workers=max(1, len(providers)))
+    try:
         futures = {ex.submit(p.fetch, ticker): p for p in providers}
         try:
             for fut in as_completed(futures, timeout=timeout):
@@ -315,16 +316,14 @@ def _fetch_parallel(providers: list, ticker: str, timeout: float = 25.0):
                 try:
                     q = fut.result()
                     if q.cours is not None:
-                        for f in futures:
-                            f.cancel()
                         return q, getattr(provider, "name", provider.__class__.__name__)
                 except Exception:
                     continue
         except TimeoutError:
             pass
-        for f in futures:
-            f.cancel()
-    return None, None
+        return None, None
+    finally:
+        ex.shutdown(wait=False, cancel_futures=True)  # ne bloque pas sur les requêtes lentes
 
 
 def collect(constituents_path: str | Path,
