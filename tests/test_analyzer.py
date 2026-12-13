@@ -521,6 +521,22 @@ class TestFetcher(unittest.TestCase):
             self.assertEqual(set(tickers), {"AAA.PA", "BASF.DE", "CCC.PA"})  # rien n'est perdu
             self.assertTrue(report.integrity_ok)
 
+    def test_merge_base(self):
+        from stoxx600.fetcher import merge_base
+        constituents = ("Societe,Ticker,Devise,Secteur\n"
+                        "A,AAA.PA,EUR,T\nB,BBB.PA,EUR,T\nC,CCC.PA,EUR,T\n")
+        collected = ("Societe,Ticker,Devise,Secteur,DateCollecte,Cours\n"
+                     "B,BBB.PA,EUR,T,2026-12-13,42.0\n")
+        with tempfile.TemporaryDirectory() as d:
+            c = Path(d) / "full.csv"; c.write_text(constituents, encoding="utf-8")
+            o = Path(d) / "collected.csv"; o.write_text(collected, encoding="utf-8")
+            merged = merge_base(c, o)
+            import csv as _csv
+            rows = {r["Ticker"]: r for r in _csv.DictReader(open(merged, encoding="utf-8"))}
+        self.assertEqual(len(rows), 3)
+        self.assertEqual(rows["BBB.PA"]["Cours"], "42.0")  # version collectée prime
+        self.assertEqual(rows["AAA.PA"].get("Cours", ""), "")
+
     def test_universe_coverage(self):
         constituents = (
             "Societe,Ticker,Devise,Secteur,Pays,Poids,Cours,Analystes\n"

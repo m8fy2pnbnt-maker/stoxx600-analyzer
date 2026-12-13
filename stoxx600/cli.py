@@ -110,9 +110,11 @@ def cmd_collect(args: argparse.Namespace) -> int:
             print(f"[{done}/{total}] {ticker:<22} {statut}{cours}", flush=True)
 
     from pathlib import Path as _P
-    src = args.constituents
+    from .fetcher import merge_base
     if _P(args.out).exists() and _P(args.out).resolve() != _P(args.constituents).resolve():
-        src = args.out  # reprend les données déjà collectées (avec DateCollecte)
+        src = merge_base(args.constituents, args.out)  # 600 constituants + données déjà collectées
+    else:
+        src = args.constituents
     print("Sources interrogées en parallèle : " + ", ".join(getattr(p, "name", p.__class__.__name__) for p in providers)
           + " (timeout 20 s)")
     from .fetcher import PRIORITY_TOP20

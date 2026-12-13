@@ -95,7 +95,8 @@ def _menu_synthese(reports_dir: str) -> None:
 
 
 def _menu_collecte(constituents: str, out: str, max_age_days: int, delay: float) -> None:
-    src = out if Path(out).exists() else constituents
+    from .fetcher import merge_base
+    src = merge_base(constituents, out) if Path(out).exists() else constituents
     stale = _stale_rows(src, max_age_days)
     print(f"\n=== Collecte ===")
     print(f"Source : {src}")
