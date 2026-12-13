@@ -128,6 +128,14 @@ def cmd_collect(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_interactive(args: argparse.Namespace) -> int:
+    from .interactive import run_interactive
+    run_interactive(constituents=args.constituents, collected=args.collected,
+                    reports_dir=args.reports, max_age_days=args.max_age_jours,
+                    delay=args.delay)
+    return 0
+
+
 def cmd_template(_args: argparse.Namespace) -> int:
     sys.stdout.write(TEMPLATE)
     return 0
@@ -175,6 +183,14 @@ def build_parser() -> argparse.ArgumentParser:
     p_col.add_argument("--force", action="store_true",
                        help="re-collecte même les données récentes")
     p_col.set_defaults(func=cmd_collect)
+
+    p_int = sub.add_parser("interactive", help="mode interactif (menu console)")
+    p_int.add_argument("--constituents", default="data/stoxx600_full.csv")
+    p_int.add_argument("--collected", default="data/stoxx600_collected.csv")
+    p_int.add_argument("--reports", default="reports")
+    p_int.add_argument("--max-age-jours", type=int, default=10)
+    p_int.add_argument("--delay", type=float, default=0.5)
+    p_int.set_defaults(func=cmd_interactive)
 
     p_tpl = sub.add_parser("template", help="affiche un modèle de fichier CSV")
     p_tpl.set_defaults(func=cmd_template)

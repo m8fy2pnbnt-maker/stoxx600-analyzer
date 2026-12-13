@@ -97,6 +97,9 @@ python3 -m stoxx600 coverage data/stoxx600_full.csv
 python3 -m stoxx600 collect --constituents data/stoxx600_full.csv --out data/stoxx600_collected.csv
 python3 -m stoxx600 collect --limit 20 --delay 0.3   # test sur 20 valeurs
 
+# Mode interactif (menu console : synthèse, collecte ciblée, analyse, résultats)
+python3 -m stoxx600 interactive
+
 # Tests
 python3 -m unittest discover -s tests
 ```
