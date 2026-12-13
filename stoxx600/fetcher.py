@@ -292,6 +292,14 @@ class FmpFundamentalsProvider(FundamentalsProvider):
         }
 
 
+PRIORITY_TOP20 = [
+    "NESN.SW", "ASML.AS", "NOVO-B.CO", "MC.PA", "ASTRAZENECA.L", "ROG.SW",
+    "NOVN.SW", "SHELL.L", "HSBC.L", "TTE.PA", "SAP.DE", "UNILEVERPLC.L",
+    "SIE.DE", "SAN.PA", "BP.L", "OR.PA", "SCHNEIDERELECTRIC.PA", "DIAGEO.L",
+    "AIRLIQUIDE.PA", "ALV.DE",
+]
+
+
 @dataclass
 class CollectReport:
     total: int = 0
@@ -300,6 +308,9 @@ class CollectReport:
     skipped: int = 0
     errors: list = field(default_factory=list)
     sources: set = field(default_factory=set)
+    backup: Optional[str] = None
+    integrity_ok: Optional[bool] = None
+    integrity_missing: list = field(default_factory=list)
 
 
 
@@ -336,7 +347,9 @@ def collect(constituents_path: str | Path,
             progress=None,
             max_age_days: int = 10,
             force: bool = False,
-            today: Optional[str] = None) -> CollectReport:
+            today: Optional[str] = None,
+            priority: Optional[list] = None,
+            backup: bool = True) -> CollectReport:
     """Collecte les données pour tous les constituants et écrit le CSV fusionné.
 
     - constituents_path : CSV avec au minimum Societe, Ticker, Devise, Secteur
@@ -353,9 +366,20 @@ def collect(constituents_path: str | Path,
                           (colonne DateCollecte, format AAAA-MM-JJ) ; défaut 10 jours
     - force             : si True, re-collecte même les données récentes
     - today             : date du jour (AAAA-MM-JJ) pour les tests ; défaut : aujourd'hui
+    - priority          : tickers à collecter EN PRIORITÉ (dans l'ordre), ex. PRIORITY_TOP20
+    - backup            : si True, copie le fichier de sortie existant vers '<out>.bak'
+                          avant toute modification, puis vérifie en fin de collecte
+                          qu'aucune information connue n'a été perdue (integrity_*)
     """
     constituents_path = Path(constituents_path)
     out_path = Path(out_path)
+    if backup and out_path.exists():
+        import shutil
+        bak = str(out_path) + ".bak"
+        shutil.copy2(out_path, bak)
+        report_backup = bak
+    else:
+        report_backup = None
     if providers is None:
         providers = [quote_provider] if quote_provider else [YahooChartProvider(), StooqQuoteProvider()]
 
@@ -376,10 +400,16 @@ def collect(constituents_path: str | Path,
     today_date = datetime.strptime(today, "%Y-%m-%d").date()
     max_age = timedelta(days=max_age_days)
 
+    prev_rows = {r.get("Ticker", ""): dict(r) for r in base_rows if r.get("Ticker")}
     rows = base_rows[:limit] if limit else base_rows
+    if priority:
+        prio = [t.upper() for t in priority]
+        rows = sorted(rows, key=lambda r: (prio.index(r.get("Ticker", "").upper())
+                                           if r.get("Ticker", "").upper() in prio else len(prio)))
     report.total = len(rows)
     network_failures = 0
     done = 0
+    touched = set()
     for row in rows:
         ticker = (row.get("Ticker") or "").strip()
         if not ticker:
@@ -425,6 +455,7 @@ def collect(constituents_path: str | Path,
                     if v is not None and (row.get(k) in (None, "")):
                         row[k] = v
             report.collected += 1
+            touched.add(ticker.upper())
             if source:
                 report.sources.add(source)
             network_failures = 0
@@ -451,7 +482,31 @@ def collect(constituents_path: str | Path,
         w = csv.DictWriter(fh, fieldnames=fields, extrasaction="ignore")
         w.writeheader()
         w.writerows(rows)
+
+    report.backup = report_backup
+    report.integrity_ok, report.integrity_missing = _check_integrity(prev_rows, out_path, touched)
     return report
+
+
+def _check_integrity(prev_rows: dict, out_path: Path, touched: set) -> tuple:
+    """Vérifie que toutes les lignes connues avant la collecte et NON modifiées
+    par celle-ci sont toujours présentes et identiques dans le fichier de sortie.
+    Retourne (ok, liste des tickers perdus ou modifiés)."""
+    with Path(out_path).open(newline="", encoding="utf-8-sig") as fh:
+        new_rows = {r.get("Ticker", ""): r for r in csv.DictReader(fh)}
+    missing = []
+    for ticker, old in prev_rows.items():
+        if ticker.upper() in touched:
+            continue  # modifiée volontairement par la collecte
+        new = new_rows.get(ticker)
+        if new is None:
+            missing.append(ticker)
+            continue
+        for k, v in old.items():
+            if k and (new.get(k) or "") != (v or ""):
+                missing.append(ticker)
+                break
+    return (len(missing) == 0), sorted(set(missing))
 
 
 def universe_coverage(path: str | Path) -> dict:

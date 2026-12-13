@@ -445,6 +445,63 @@ class TestFetcher(unittest.TestCase):
         sig = inspect.signature(fm._http_get)
         self.assertEqual(sig.parameters["timeout"].default, 20.0)
 
+    def test_collect_backup_and_integrity(self):
+        from stoxx600.fetcher import _check_integrity, PRIORITY_TOP20
+        constituents = (
+            "Societe,Ticker,Devise,Secteur,Cours,PER\n"
+            "A,AAA.PA,EUR,Tech,50.0,12.0\n"
+            "B,BBB.PA,EUR,Tech,60.0,14.0\n"
+        )
+        with tempfile.TemporaryDirectory() as d:
+            src = Path(d) / "univ.csv"
+            src.write_text(constituents, encoding="utf-8")
+            out = Path(d) / "out.csv"
+            r1 = collect(src, out, providers=[self.FakeProvider()], delay=0, today="2026-12-12")
+            self.assertIsNone(r1.backup)  # 1er passage : rien à sauvegarder
+            self.assertTrue(r1.integrity_ok)
+            bak = Path(str(out) + ".bak")
+            r2 = collect(out, out, providers=[self.FakeProvider()], delay=0,
+                         today="2026-12-12", force=True)
+            self.assertTrue(bak.exists())  # sauvegarde de l'ancienne version
+            self.assertEqual(r2.backup, str(bak))
+            self.assertTrue(r2.integrity_ok)
+            self.assertEqual(r2.integrity_missing, [])
+            # intégrité : valeur présente et identique -> OK ; valeur absente -> ÉCHEC
+            ok, missing = _check_integrity({"AAA.PA": {"Ticker": "AAA.PA", "Cours": "42.0"}},
+                                           out, touched=set())
+            self.assertTrue(ok)
+            ok2, missing2 = _check_integrity({"ZZZ.PA": {"Ticker": "ZZZ.PA"}}, out, touched=set())
+            self.assertFalse(ok2)
+            self.assertEqual(missing2, ["ZZZ.PA"])
+            # une valeur modifiée sans être dans touched est signalée
+            ok3, missing3 = _check_integrity({"AAA.PA": {"Ticker": "AAA.PA", "Cours": "999.0"}},
+                                             out, touched=set())
+            self.assertFalse(ok3)
+            self.assertEqual(missing3, ["AAA.PA"])
+            # ... mais ignorée si elle a été re-collectée (touched)
+            ok4, _ = _check_integrity({"AAA.PA": {"Ticker": "AAA.PA", "Cours": "50.0"}},
+                                      out, touched={"AAA.PA"})
+            self.assertTrue(ok4)
+        self.assertEqual(len(PRIORITY_TOP20), 20)
+        self.assertIn("NESN.SW", PRIORITY_TOP20)
+
+    def test_collect_priority_order(self):
+        events = []
+        constituents = (
+            "Societe,Ticker,Devise,Secteur\n"
+            "Z,ZZZ.PA,EUR,Tech\n"
+            "A,NESN.SW,CHF,Tech\n"
+            "M,MMM.PA,EUR,Tech\n"
+        )
+        with tempfile.TemporaryDirectory() as d:
+            src = Path(d) / "univ.csv"
+            src.write_text(constituents, encoding="utf-8")
+            out = Path(d) / "out.csv"
+            collect(src, out, providers=[self.FakeProvider()], delay=0,
+                    priority=["NESN.SW"],
+                    progress=lambda done, total, ticker, statut: events.append(ticker))
+        self.assertEqual(events[0], "NESN.SW")  # prioritaire en premier
+
     def test_universe_coverage(self):
         constituents = (
             "Societe,Ticker,Devise,Secteur,Pays,Poids,Cours,Analystes\n"
