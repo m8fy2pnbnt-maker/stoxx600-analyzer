@@ -94,7 +94,7 @@ class StooqQuoteProvider:
 
 
 YAHOO_ALIASES = {
-    "ASTRAZENECA.L": "AZN.L", "AIRBUS.PA": "AIR.PA", "DEUTSCHETELEKOM.DE": "DTE.DE", "RIOTINTO.L": "RIO.L", "ABB.SW": "ABBN.SW", "ZURICHINSURANCEGROUP.SW": "ZURN.SW", "HSBC.L": "HSBA.L", "ROG.SW": "RHHBY", "SHELL.L": "SHEL.L", "UNILEVERPLC.L": "ULVR.L",
+    "ASTRAZENECA.L": "AZN.L", "AIRBUS.PA": "AIR.PA", "BASF.DE": "BAS.DE", "DEUTSCHETELEKOM.DE": "DTE.DE", "RIOTINTO.L": "RIO.L", "ABB.SW": "ABBN.SW", "ZURICHINSURANCEGROUP.SW": "ZURN.SW", "HSBC.L": "HSBA.L", "ROG.SW": "RHHBY", "SHELL.L": "SHEL.L", "UNILEVERPLC.L": "ULVR.L",
     "SCHNEIDERELECTRIC.PA": "SU.PA", "DIAGEO.L": "DGE.L", "AIRLIQUIDE.PA": "AI.PA",
     "RICHEMONT": "CFR.SW", "HERMESINTERNATIONAL.PA": "RMS.PA", "IBERDROLA.MC": "IBE.MC",
     "ESSILORLUXOTTICA.PA": "EL.PA", "AXA.PA": "CS.PA", "RECKITT BENCKISERGRP.L": "RKT.L",
@@ -404,13 +404,13 @@ def collect(constituents_path: str | Path,
     today_date = datetime.strptime(today, "%Y-%m-%d").date()
     max_age = timedelta(days=max_age_days)
 
-    prev_rows = {r.get("Ticker", ""): dict(r) for r in base_rows if r.get("Ticker")}
     rows = base_rows[:limit] if limit else base_rows
     if priority:
         prio = [t.upper() for t in priority]
         rows = sorted(rows, key=lambda r: (prio.index(r.get("Ticker", "").upper())
                                            if r.get("Ticker", "").upper() in prio else len(prio)))
     report.total = len(rows)
+    prev_rows = {r.get("Ticker", ""): dict(r) for r in rows if r.get("Ticker")}
     network_failures = 0
     done = 0
     touched = set()
