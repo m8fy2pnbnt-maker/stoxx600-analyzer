@@ -38,7 +38,7 @@ class QuoteData:
     volume: Optional[float] = None
 
 
-def _http_get(url: str, timeout: float = 15.0) -> str:
+def _http_get(url: str, timeout: float = 30.0) -> str:
     req = urllib.request.Request(url, headers={"User-Agent": "stoxx600-analyzer/2.0"})
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
@@ -92,7 +92,7 @@ class StooqQuoteProvider:
 
 
 YAHOO_ALIASES = {
-    "ASTRAZENECA.L": "AZN.L", "HSBC.L": "HSBA.L", "ROG.SW": "RHHBY", "SHELL.L": "SHEL.L", "UNILEVERPLC.L": "ULVR.L",
+    "ASTRAZENECA.L": "AZN.L", "AIRBUS.PA": "AIR.PA", "DEUTSCHETELEKOM.DE": "DTE.DE", "RIOTINTO.L": "RIO.L", "ABB.SW": "ABBN.SW", "ZURICHINSURANCEGROUP.SW": "ZURN.SW", "HSBC.L": "HSBA.L", "ROG.SW": "RHHBY", "SHELL.L": "SHEL.L", "UNILEVERPLC.L": "ULVR.L",
     "SCHNEIDERELECTRIC.PA": "SU.PA", "DIAGEO.L": "DGE.L", "AIRLIQUIDE.PA": "AI.PA",
     "RICHEMONT": "CFR.SW", "HERMESINTERNATIONAL.PA": "RMS.PA", "IBERDROLA.MC": "IBE.MC",
     "ESSILORLUXOTTICA.PA": "EL.PA", "AXA.PA": "CS.PA", "RECKITT BENCKISERGRP.L": "RKT.L",
@@ -176,6 +176,30 @@ YAHOO_ALIASES = {
 }
 
 
+
+def _alias_for(ticker: str) -> str:
+    """Retourne le symbole Yahoo associé à un ticker du fichier constituants.
+
+    Essaie la correspondance exacte, puis par normalisation (alphanumérique,
+    insensible à la casse et aux suffixes de place) pour les noms multi-mots.
+    """
+    import re
+    t = ticker.upper()
+    if t in YAHOO_ALIASES:
+        return YAHOO_ALIASES[t]
+    alnum = re.sub(r"[^A-Z0-9]", "", t)
+    stem = re.sub(r"[^A-Z0-9]", "", t.split(".")[0])
+    for k, v in YAHOO_ALIASES.items():
+        kn = re.sub(r"[^A-Z0-9]", "", k.upper())
+        if kn == alnum or kn == stem:
+            return v
+    for k, v in YAHOO_ALIASES.items():
+        kn = re.sub(r"[^A-Z0-9]", "", k.upper())
+        if len(kn) >= 4 and (kn in alnum or alnum in kn):
+            return v
+    return ticker
+
+
 class YahooChartProvider:
     """Fournisseur de secours via l'API chart de Yahoo Finance (sans clé).
 
@@ -193,7 +217,7 @@ class YahooChartProvider:
 
     def fetch(self, ticker: str) -> QuoteData:
         import json
-        symbol = YAHOO_ALIASES.get(ticker.upper(), ticker)
+        symbol = _alias_for(ticker)
         payload = json.loads(_http_get(self.base_url.format(symbol=symbol)))
         result = (payload.get("chart") or {}).get("result") or []
         if not result:
@@ -279,7 +303,7 @@ def collect(constituents_path: str | Path,
             quote_provider=None,
             fundamentals_provider: Optional[FundamentalsProvider] = None,
             limit: Optional[int] = None,
-            delay: float = 0.2,
+            delay: float = 0.5,
             providers: Optional[list] = None,
             progress=None,
             max_age_days: int = 10,
@@ -362,8 +386,8 @@ def collect(constituents_path: str | Path,
                         q = None
                 if q is not None and q.cours is not None:
                     break
-                if attempt == 0 and delay:
-                    time.sleep(delay * 2)
+                if attempt < 2 and delay:
+                    time.sleep(delay * (2 ** (attempt + 1)))  # backoff exponentiel
             if q is None or q.cours is None:
                 raise last_err or NetworkUnavailableError(f"pas de cours pour {ticker}")
             row["DateCollecte"] = today
