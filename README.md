@@ -106,6 +106,10 @@ python3 -m unittest discover -s tests
 
 ### Collecte des fondamentaux via FMP (clé API requise)
 
+⚠️ **Sécurité** : ne jamais écrire la clé API dans le code ni la commiter — utilisez
+uniquement la variable d'environnement `FMP_API_KEY`. Si une clé a été exposée (chat,
+commit), révoquez-la immédiatement sur financialmodelingprep.com.
+
 ```bash
 # 1. Créer un compte gratuit sur https://site.financialmodelingprep.com et récupérer la clé
 # 2. Lancer la collecte (ex. top 20, puis les 600)
