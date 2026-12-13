@@ -337,6 +337,36 @@ def _fetch_parallel(providers: list, ticker: str, timeout: float = 25.0):
         ex.shutdown(wait=False, cancel_futures=True)  # ne bloque pas sur les requêtes lentes
 
 
+
+def merge_base(constituents_path: str | Path, collected_path: str | Path) -> str:
+    """Fusionne le fichier constituants (600 lignes) et le fichier déjà collecté :
+    les lignes collectées (avec leurs données + DateCollecte) priment, les autres
+    viennent des constituants. Écrit le résultat dans un fichier temporaire et
+    retourne son chemin."""
+    import tempfile
+    cpath, opath = Path(constituents_path), Path(collected_path)
+    with cpath.open(newline="", encoding="utf-8-sig") as fh:
+        r = csv.DictReader(fh)
+        fields = list(r.fieldnames or [])
+        rows = list(r)
+    by_ticker = {row.get("Ticker", ""): row for row in rows}
+    if opath.exists():
+        with opath.open(newline="", encoding="utf-8-sig") as fh:
+            r = csv.DictReader(fh)
+            fields = list(dict.fromkeys(fields + list(r.fieldnames or [])))
+            for row in r:
+                t = row.get("Ticker", "")
+                if t:
+                    by_ticker[t] = row  # la version collectée prime
+    tmp = tempfile.NamedTemporaryFile("w", delete=False, newline="",
+                                      encoding="utf-8", suffix="_merged.csv")
+    w = csv.DictWriter(tmp, fieldnames=fields, extrasaction="ignore")
+    w.writeheader()
+    w.writerows(by_ticker.values())
+    tmp.close()
+    return tmp.name
+
+
 def collect(constituents_path: str | Path,
             out_path: str | Path,
             quote_provider=None,
