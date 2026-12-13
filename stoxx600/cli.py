@@ -113,6 +113,8 @@ def cmd_collect(args: argparse.Namespace) -> int:
     src = args.constituents
     if _P(args.out).exists() and _P(args.out).resolve() != _P(args.constituents).resolve():
         src = args.out  # reprend les données déjà collectées (avec DateCollecte)
+    print("Sources interrogées en parallèle : " + ", ".join(getattr(p, "name", p.__class__.__name__) for p in providers)
+          + " (timeout 20 s)")
     try:
         report = collect(src, args.out, providers=providers,
                          limit=args.limit, delay=args.delay, progress=_progress,
@@ -122,7 +124,7 @@ def cmd_collect(args: argparse.Namespace) -> int:
         return 3
     print(f"Collecte terminée (depuis {src}) : {report.collected} collectées, {report.failed} échecs, "
           f"{report.skipped} ignorées (dont à jour < {args.max_age_jours} j) sur {report.total} "
-          f"-> {args.out}")
+          f"-> {args.out} | sources utilisées : {", ".join(sorted(report.sources)) or "-"}")
     for err in report.errors[:10]:
         print(f"  - {err}", file=sys.stderr)
     return 0
