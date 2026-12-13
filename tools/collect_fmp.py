@@ -1,0 +1,181 @@
+#!/usr/bin/env python3
+"""Collecte des fondamentaux STOXX 600 via Financial Modeling Prep (FMP).
+
+Clé API requise : variable d'environnement FMP_API_KEY
+(gratuite sur https://site.financialmodelingprep.com/developer/docs — créer un compte).
+
+Endpoints utilisés (tier gratuit) :
+  - /api/v3/quote/{symbol}              : cours, capi, PER, bêta, volume moyen
+  - /api/v3/price-target/{symbol}       : objectif de cours moyen (si disponible)
+  - /api/v3/ratios-ttm/{symbol}         : PER forward, ROE, marges, croissance BPA, rendement
+  - /api/v3/balance-sheet-statement/    : dette nette -> Dette nette / capi %
+  - /api/v3/rating/{symbol}             : consensus -> Achats/Conserve/Vente (approx.)
+
+Usage :
+  python tools/collect_fmp.py --api-key XXX --limit 20 --delay 1.0
+  python tools/collect_fmp.py            # collecte les 600 (long)
+
+Le fichier de sortie est sauvegardé (.bak) et un contrôle d'intégrité est fait,
+comme pour la collecte de prix (stoxx600 collect).
+"""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import json
+import os
+import sys
+import time
+import urllib.request
+import urllib.error
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from stoxx600.fetcher import _alias_for, merge_base, _check_integrity  # noqa: E402
+
+BASE = "https://financialmodelingprep.com/api/v3"
+
+
+def http_json(url: str, timeout: float = 20.0):
+    req = urllib.request.Request(url, headers={"User-Agent": "stoxx600-analyzer/3.0"})
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return json.loads(resp.read().decode("utf-8"))
+
+
+def fetch_fundamentals(symbol: str, api_key: str) -> dict:
+    out = {}
+    sym = _alias_for(symbol).split(".")[0]  # FMP utilise le ticker sans suffixe
+    try:
+        q = http_json(f"{BASE}/quote/{sym}?apikey={api_key}")
+        if q:
+            q = q[0]
+            out["Cours"] = q.get("price")
+            out["Capi"] = round(q.get("marketCap", 0) / 1e6, 1) if q.get("marketCap") else None  # en M
+            out["PER"] = q.get("pe")
+            out["Beta"] = q.get("beta")
+            out["Volume"] = q.get("avgVolume")
+    except Exception:
+        pass
+    try:
+        pt = http_json(f"{BASE}/price-target/{sym}?apikey={api_key}")
+        if pt:
+            out["Objectif"] = pt[0].get("priceTargetAverage") or pt[0].get("priceTargetMean")
+    except Exception:
+        pass  # endpoint parfois payant selon le plan
+    try:
+        r = http_json(f"{BASE}/ratios-ttm/{sym}?apikey={api_key}")
+        if r:
+            r = r[0]
+            out["PERF"] = r.get("peRatioTTM") and None  # placeholder, voir forward ci-dessous
+            out["ROE"] = round((r.get("returnOnEquityTTM") or 0) * 100, 2)
+            out["MargeOp"] = round((r.get("operatingProfitMarginTTM") or 0) * 100, 2)
+            out["MargeNette"] = round((r.get("netProfitMarginTTM") or 0) * 100, 2)
+            out["Croissance"] = round((r.get("epsgrowthTTM") or 0) * 100, 2)
+            out["Rendement"] = round((r.get("dividendYieldTTM") or 0) * 100, 2)
+            out["PERF"] = None
+    except Exception:
+        pass
+    try:
+        fwd = http_json(f"{BASE}/ratios/{sym}?period=annual&apikey={api_key}")
+        # PER forward approximé via quote forwardPE si dispo
+        q2 = http_json(f"{BASE}/quote/{sym}?apikey={api_key}")
+        if q2:
+            out["PERF"] = q2[0].get("forwardPE")
+    except Exception:
+        pass
+    try:
+        bs = http_json(f"{BASE}/balance-sheet-statement/{sym}?limit=1&apikey={api_key}")
+        if bs and out.get("Capi"):
+            b = bs[0]
+            net_debt = (b.get("totalDebt") or 0) - (b.get("cashAndCashEquivalents") or 0)
+            out["Dette"] = round(net_debt / (out["Capi"] * 1e6) * 100, 2)  # % de la capi
+    except Exception:
+        pass
+    try:
+        rating = http_json(f"{BASE}/rating/{sym}?apikey={api_key}")
+        if rating:
+            rt = rating[0].get("rating", "")
+            # conversion approchée : 1 analyste = 1 avis
+            if rt in ("Strong Buy", "Buy", "Outperform", "Overweight"):
+                out["Achats"], out["Conserve"], out["Vente"] = 1, 0, 0
+            elif rt in ("Hold", "Neutral", "Equal-Weight", "Sector Perform"):
+                out["Achats"], out["Conserve"], out["Vente"] = 0, 1, 0
+            elif rt in ("Sell", "Underperform", "Underweight", "Strong Sell"):
+                out["Achats"], out["Conserve"], out["Vente"] = 0, 0, 1
+            out["Analystes"] = 1
+    except Exception:
+        pass
+    return {k: v for k, v in out.items() if v is not None}
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description="Collecte des fondamentaux STOXX 600 via FMP")
+    ap.add_argument("--api-key", default=os.environ.get("FMP_API_KEY", ""),
+                    help="clé API FMP (ou variable FMP_API_KEY)")
+    ap.add_argument("--constituents", default="data/stoxx600_full.csv")
+    ap.add_argument("--out", default="data/stoxx600_collected.csv")
+    ap.add_argument("--limit", type=int, default=None)
+    ap.add_argument("--delay", type=float, default=1.0, help="délai entre valeurs (s)")
+    ap.add_argument("--only", default=None, help="tickers séparés par des virgules")
+    args = ap.parse_args()
+    if not args.api_key:
+        print("Erreur : indiquez --api-key ou définissez FMP_API_KEY "
+              "(compte gratuit sur financialmodelingprep.com).", file=sys.stderr)
+        return 2
+
+    src = merge_base(args.constituents, args.out) if Path(args.out).exists() else args.constituents
+    with open(src, newline="", encoding="utf-8-sig") as fh:
+        reader = csv.DictReader(fh)
+        fields = list(reader.fieldnames or [])
+        rows = list(reader)
+    extra = ["Objectif", "Achats", "Conserve", "Vente", "Analystes", "PER", "PERF",
+             "ROE", "MargeOp", "MargeNette", "Croissance", "Dette", "Rendement",
+             "Beta", "Capi", "Cours", "Volume"]
+    fields = list(dict.fromkeys(fields + extra))
+    if args.limit:
+        rows = rows[:args.limit]
+    only = {t.strip().upper() for t in args.only.split(",")} if args.only else None
+
+    prev = {r.get("Ticker", ""): dict(r) for r in rows if r.get("Ticker")}
+    out_path = Path(args.out)
+    if out_path.exists():
+        import shutil
+        shutil.copy2(out_path, str(out_path) + ".bak")
+        print(f"Sauvegarde : {out_path}.bak")
+
+    done = ok = fail = 0
+    touched = set()
+    for row in rows:
+        ticker = (row.get("Ticker") or "").strip()
+        done += 1
+        if not ticker or (only and ticker.upper() not in only):
+            continue
+        try:
+            f = fetch_fundamentals(ticker, args.api_key)
+            for k, v in f.items():
+                if v is not None and (row.get(k) in (None, "")):
+                    row[k] = v
+            if f:
+                ok += 1
+                touched.add(ticker.upper())
+            print(f"[{done}/{len(rows)}] {ticker:<26} {'ok' if f else 'rien'}", flush=True)
+        except Exception as exc:
+            fail += 1
+            print(f"[{done}/{len(rows)}] {ticker:<26} échec: {str(exc)[:60]}", flush=True)
+        if args.delay:
+            time.sleep(args.delay)
+
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    with out_path.open("w", newline="", encoding="utf-8") as fh:
+        w = csv.DictWriter(fh, fieldnames=fields, extrasaction="ignore")
+        w.writeheader()
+        w.writerows(rows)
+    ok_int, missing = _check_integrity(prev, out_path, touched)
+    print(f"Terminé : {ok} avec fondamentaux, {fail} échecs -> {out_path}")
+    print(f"Contrôle d'intégrité : {'OK' if ok_int else 'ÉCHEC ' + str(missing)}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

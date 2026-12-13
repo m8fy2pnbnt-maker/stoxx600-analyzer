@@ -104,6 +104,27 @@ python3 -m stoxx600 interactive
 python3 -m unittest discover -s tests
 ```
 
+### Collecte des fondamentaux via FMP (clé API requise)
+
+```bash
+# 1. Créer un compte gratuit sur https://site.financialmodelingprep.com et récupérer la clé
+# 2. Lancer la collecte (ex. top 20, puis les 600)
+export FMP_API_KEY=votre_cle          # Windows : set FMP_API_KEY=votre_cle
+python tools/collect_fmp.py --limit 20 --delay 1.0
+python tools/collect_fmp.py --delay 1.0
+```
+Remplit : Objectif, Achats/Conserve/Vente (depuis le rating), Analystes, PER, PERF, ROE,
+MargeOp, MargeNette, Croissance, Dette (nette/capi %), Rendement, Bêta, Capi.
+Sauvegarde `.bak` + contrôle d'intégrité inclus. `--only TTE.PA,SAP.DE` pour cibler.
+
+## Limites des données collectées automatiquement
+
+La collecte gratuite (Yahoo/stooq) fournit : cours, fourchette 52 semaines, performance
+12 mois, volume. **L'analyse complète (score + avis) exige en plus** : Objectif de cours,
+Achats/Conserve/Vente (consensus), PER, ROE, marges, dette, rendement, bêta — à renseigner
+depuis une source de fondamentaux (hook `FundamentalsProvider`, ex. FMP avec clé API) ou à
+saisir dans le CSV. Sans ces champs, la valeur est ignorée par `analyze --skip-incomplete`.
+
 ## Collecte automatique des 600 constituants
 
 La commande `collect` parcourt l'univers (`data/stoxx600_full.csv`, liste officielle STOXX) et
