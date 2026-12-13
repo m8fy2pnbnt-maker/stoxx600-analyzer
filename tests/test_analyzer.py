@@ -374,6 +374,38 @@ class TestFetcher(unittest.TestCase):
         self.assertEqual(r2.collected, 0)
         self.assertEqual(r2.skipped, 2)
 
+    def test_parse_selection(self):
+        from stoxx600.interactive import _parse_selection
+        self.assertEqual(_parse_selection("all", 5), [0, 1, 2, 3, 4])
+        self.assertEqual(_parse_selection("1,3-4", 5), [0, 2, 3])
+        self.assertEqual(_parse_selection("", 5), [])
+        self.assertEqual(_parse_selection("9", 5), [])
+
+    def test_stale_rows(self):
+        from stoxx600.interactive import _stale_rows
+        csv_data = (
+            "Societe,Ticker,DateCollecte\n"
+            "Recente,R.PA,2999-12-31\n"
+            "Ancienne,A.PA,2000-01-01\n"
+            "SansDate,S.PA,\n"
+        )
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "u.csv"
+            p.write_text(csv_data, encoding="utf-8")
+            stale = _stale_rows(str(p), max_age_days=10)
+        self.assertEqual({r["Ticker"] for r in stale}, {"A.PA", "S.PA"})
+
+    def test_run_interactive_quit(self):
+        import builtins
+        from stoxx600.interactive import run_interactive
+        inputs = iter(["0"])
+        original = builtins.input
+        builtins.input = lambda *a: next(inputs)
+        try:
+            run_interactive()  # doit quitter sans erreur
+        finally:
+            builtins.input = original
+
     def test_universe_coverage(self):
         constituents = (
             "Societe,Ticker,Devise,Secteur,Pays,Poids,Cours,Analystes\n"
