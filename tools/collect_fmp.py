@@ -34,7 +34,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from stoxx600.fetcher import _alias_for, merge_base, _check_integrity  # noqa: E402
 
-BASE = "https://financialmodelingprep.com/api/v3"
+BASE = "https://financialmodelingprep.com/stable"
 
 
 def http_json(url: str, timeout: float = 20.0):
@@ -43,10 +43,27 @@ def http_json(url: str, timeout: float = 20.0):
         return json.loads(resp.read().decode("utf-8"))
 
 
+def search_symbol(query: str, api_key: str) -> str | None:
+    """Recherche de symbole FMP (stable/search-symbol) : retourne le 1er symbole trouvé."""
+    try:
+        res = http_json(f"{BASE}/search-symbol?query={query}&apikey={api_key}")
+        if res:
+            return res[0].get("symbol")
+    except Exception:
+        pass
+    return None
+
+
 def fetch_fundamentals(symbol: str, api_key: str) -> dict:
     out = {}
     sym = _alias_for(symbol)  # FMP attend le symbole complet avec suffixe (GSK.L, SAP.DE...)
-    q = http_json(f"{BASE}/quote/{sym}?apikey={api_key}")
+    q = http_json(f"{BASE}/quote?symbol={sym}&apikey={api_key}")
+    if not q or (isinstance(q, dict) and q.get("Error Message")):
+        # repli : recherche de symbole par nom
+        alt = search_symbol(symbol.split(".")[0], api_key)
+        if alt and alt != sym:
+            sym = alt
+            q = http_json(f"{BASE}/quote?symbol={sym}&apikey={api_key}")
     if not q:
         raise RuntimeError(f"FMP: aucun quote pour {sym}")
     if isinstance(q, dict) and q.get("Error Message"):
@@ -58,13 +75,13 @@ def fetch_fundamentals(symbol: str, api_key: str) -> dict:
     out["Beta"] = q.get("beta")
     out["Volume"] = q.get("avgVolume")
     try:
-        pt = http_json(f"{BASE}/price-target/{sym}?apikey={api_key}")
+        pt = http_json(f"{BASE}/price-target?symbol={sym}&apikey={api_key}")
         if pt:
             out["Objectif"] = pt[0].get("priceTargetAverage") or pt[0].get("priceTargetMean")
     except Exception:
         pass  # endpoint parfois payant selon le plan
     try:
-        r = http_json(f"{BASE}/ratios-ttm/{sym}?apikey={api_key}")
+        r = http_json(f"{BASE}/ratios-ttm?symbol={sym}&apikey={api_key}")
         if r:
             r = r[0]
             out["PERF"] = r.get("peRatioTTM") and None  # placeholder, voir forward ci-dessous
@@ -77,15 +94,15 @@ def fetch_fundamentals(symbol: str, api_key: str) -> dict:
     except Exception:
         pass
     try:
-        fwd = http_json(f"{BASE}/ratios/{sym}?period=annual&apikey={api_key}")
+        fwd = http_json(f"{BASE}/ratios?symbol={sym}&period=annual&apikey={api_key}")
         # PER forward approximé via quote forwardPE si dispo
-        q2 = http_json(f"{BASE}/quote/{sym}?apikey={api_key}")
+        q2 = http_json(f"{BASE}/quote?symbol={sym}&apikey={api_key}")
         if q2:
             out["PERF"] = q2[0].get("forwardPE")
     except Exception:
         pass
     try:
-        bs = http_json(f"{BASE}/balance-sheet-statement/{sym}?limit=1&apikey={api_key}")
+        bs = http_json(f"{BASE}/balance-sheet-statement?symbol={sym}&limit=1&apikey={api_key}")
         if bs and out.get("Capi"):
             b = bs[0]
             net_debt = (b.get("totalDebt") or 0) - (b.get("cashAndCashEquivalents") or 0)
@@ -93,7 +110,7 @@ def fetch_fundamentals(symbol: str, api_key: str) -> dict:
     except Exception:
         pass
     try:
-        rating = http_json(f"{BASE}/rating/{sym}?apikey={api_key}")
+        rating = http_json(f"{BASE}/rating?symbol={sym}&apikey={api_key}")
         if rating:
             rt = rating[0].get("rating", "")
             # conversion approchée : 1 analyste = 1 avis
@@ -125,7 +142,7 @@ def main() -> int:
         return 2
 
     try:
-        test = http_json(f"{BASE}/quote/AAPL?apikey={args.api_key}")
+        test = http_json(f"{BASE}/quote?symbol=AAPL&apikey={args.api_key}")
         if not test or (isinstance(test, dict) and test.get("Error Message")):
             print(f"Erreur FMP (clé invalide ou quota dépassé) : {test}", file=sys.stderr)
             return 2
