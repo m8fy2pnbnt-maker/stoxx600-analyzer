@@ -502,6 +502,25 @@ class TestFetcher(unittest.TestCase):
                     progress=lambda done, total, ticker, statut: events.append(ticker))
         self.assertEqual(events[0], "NESN.SW")  # prioritaire en premier
 
+    def test_collect_only_keeps_other_rows(self):
+        base = ("Societe,Ticker,Devise,Secteur,Cours\n"
+                "A,AAA.PA,EUR,T,50.0\n"
+                "B,BASF.DE,EUR,T,60.0\n"
+                "C,CCC.PA,EUR,T,70.0\n")
+        with tempfile.TemporaryDirectory() as d:
+            src = Path(d) / "full.csv"
+            src.write_text(base, encoding="utf-8")
+            out = Path(d) / "collected.csv"
+            collect(src, out, providers=[self.FakeProvider()], delay=0, today="2026-12-12")
+            # 2e passage : on ne re-collecte QUE BASF.DE -> AAA et CCC doivent rester
+            report = collect(out, out, providers=[self.FakeProvider()], delay=0,
+                             today="2026-12-12", force=True, only={"BASF.DE"})
+            lines = out.read_text(encoding="utf-8").strip().splitlines()
+            tickers = [l.split(",")[1] for l in lines[1:]]
+            self.assertEqual(report.collected, 1)
+            self.assertEqual(set(tickers), {"AAA.PA", "BASF.DE", "CCC.PA"})  # rien n'est perdu
+            self.assertTrue(report.integrity_ok)
+
     def test_universe_coverage(self):
         constituents = (
             "Societe,Ticker,Devise,Secteur,Pays,Poids,Cours,Analystes\n"

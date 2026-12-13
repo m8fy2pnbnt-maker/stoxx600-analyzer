@@ -128,7 +128,8 @@ def cmd_collect(args: argparse.Namespace) -> int:
         report = collect(src, args.out, providers=providers,
                          limit=args.limit, delay=args.delay, progress=_progress,
                          max_age_days=args.max_age_jours, force=args.force,
-                         priority=priority, backup=not args.no_backup)
+                         priority=priority, backup=not args.no_backup,
+                         only={t.strip().upper() for t in args.only.split(",")} if args.only else None)
     except NetworkUnavailableError as exc:
         print(f"Collecte impossible : {exc}", file=sys.stderr)
         return 3
@@ -205,6 +206,8 @@ def build_parser() -> argparse.ArgumentParser:
                        help="tickers prioritaires : 'top20' (défaut), 'none', ou liste 'T1,T2,...'")
     p_col.add_argument("--no-backup", action="store_true",
                        help="désactive la sauvegarde <out>.bak et le contrôle d'intégrité")
+    p_col.add_argument("--only", default=None,
+                       help="ne re-collecte que ces tickers (ex. --only TTE.PA,SAP.DE) ; le reste du fichier est conservé")
     p_col.set_defaults(func=cmd_collect)
 
     p_int = sub.add_parser("interactive", help="mode interactif (menu console)")
