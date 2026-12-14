@@ -150,6 +150,21 @@ def cmd_collect(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_app(args: argparse.Namespace) -> int:
+    from pathlib import Path as _P
+    html = _P(__file__).resolve().parent.parent / "stoxx600_app.html"
+    if args.print_path:
+        print(html)
+        return 0
+    if not html.exists():
+        print(f"Fichier introuvable : {html}", file=sys.stderr)
+        return 2
+    import webbrowser
+    webbrowser.open(html.as_uri())
+    print(f"Application ouverte : {html}")
+    return 0
+
+
 def cmd_interactive(args: argparse.Namespace) -> int:
     from .interactive import run_interactive
     run_interactive(constituents=args.constituents, collected=args.collected,
@@ -219,6 +234,10 @@ def build_parser() -> argparse.ArgumentParser:
     p_int.add_argument("--max-age-jours", type=int, default=10)
     p_int.add_argument("--delay", type=float, default=0.5)
     p_int.set_defaults(func=cmd_interactive)
+
+    p_app = sub.add_parser("app", help="ouvre l'application HTML locale dans le navigateur")
+    p_app.add_argument("--print-path", action="store_true", help="affiche seulement le chemin du fichier HTML")
+    p_app.set_defaults(func=cmd_app)
 
     p_tpl = sub.add_parser("template", help="affiche un modèle de fichier CSV")
     p_tpl.set_defaults(func=cmd_template)

@@ -537,6 +537,14 @@ class TestFetcher(unittest.TestCase):
         self.assertEqual(rows["BBB.PA"]["Cours"], "42.0")  # version collectée prime
         self.assertEqual(rows["AAA.PA"].get("Cours", ""), "")
 
+    def test_html_app_present(self):
+        from pathlib import Path as _P
+        html = _P(__file__).resolve().parent.parent / "stoxx600_app.html"
+        self.assertTrue(html.exists())
+        content = html.read_text(encoding="utf-8")
+        for marker in ("tab-synthese", "tab-collecte", "tab-analyse", "tab-resultats", "parseCSV"):
+            self.assertIn(marker, content)
+
     def test_universe_coverage(self):
         constituents = (
             "Societe,Ticker,Devise,Secteur,Pays,Poids,Cours,Analystes\n"

@@ -100,6 +100,9 @@ python3 -m stoxx600 collect --limit 20 --delay 0.3   # test sur 20 valeurs
 # Mode interactif (menu console : synthèse, collecte ciblée, analyse, résultats)
 python3 -m stoxx600 interactive
 
+# Application HTML locale (double-clic sur stoxx600_app.html, ou :)
+python3 -m stoxx600 app
+
 # Tests
 python3 -m unittest discover -s tests
 ```
