@@ -97,7 +97,7 @@ def _to_int(raw: str | None) -> int:
     return int(round(v))
 
 
-def _row_to_stock(row: dict, mapping: dict[str, str], line_no: int) -> Stock:
+def _row_to_stock(row: dict, mapping: dict[str, str], line_no: int, price_only: bool = False) -> Stock:
     def get(field: str) -> str | None:
         col = mapping.get(field)
         if col is None:
@@ -113,7 +113,7 @@ def _row_to_stock(row: dict, mapping: dict[str, str], line_no: int) -> Stock:
     objectif = _to_float(get("objectif"))
     if cours is None or cours <= 0:
         raise DataValidationError(f"Ligne {line_no} ({ticker}) : 'cours' doit être un nombre > 0")
-    if objectif is None or objectif <= 0:
+    if not price_only and (objectif is None or objectif <= 0):
         raise DataValidationError(f"Ligne {line_no} ({ticker}) : 'objectif' doit être un nombre > 0")
 
     achats = _to_int(get("achats"))
@@ -176,7 +176,7 @@ def load_csv(path: str | Path, skip_incomplete: bool = False, price_only: bool =
                                     or (obj_col and not (row.get(obj_col) or "").strip())):
                 skipped += 1
                 continue
-            stocks.append(_row_to_stock(row, mapping, i))
+            stocks.append(_row_to_stock(row, mapping, i, price_only=price_only))
     if not stocks:
         raise DataValidationError(f"{path} : aucune ligne de données exploitable")
     return stocks, skipped
@@ -199,7 +199,7 @@ def load_json(path: str | Path, skip_incomplete: bool = False, price_only: bool 
                                 or (not price_only and obj_col and not (row.get(obj_col) or "").strip())):
             skipped += 1
             continue
-        stocks.append(_row_to_stock(row, mapping, i))
+        stocks.append(_row_to_stock(row, mapping, i, price_only=price_only))
     return stocks, skipped
 
 
