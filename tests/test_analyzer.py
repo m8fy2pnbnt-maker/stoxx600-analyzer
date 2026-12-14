@@ -545,6 +545,32 @@ class TestFetcher(unittest.TestCase):
         for marker in ("tab-synthese", "tab-collecte", "tab-analyse", "tab-resultats", "parseCSV"):
             self.assertIn(marker, content)
 
+    def test_price_only_analysis(self):
+        from stoxx600.price_analysis import PriceOnlyAnalyzer, position_52w, perf_score
+        from stoxx600.models import Stock, Recommendation
+        up = Stock(societe="Hausse", ticker="UP.PA", cours=90, plus_haut_52=100, plus_bas_52=50, perf_12m=40.0)
+        down = Stock(societe="Baisse", ticker="DOWN.PA", cours=20, plus_haut_52=100, plus_bas_52=10, perf_12m=-60.0)
+        mid = Stock(societe="Neutre", ticker="MID.PA", cours=50, plus_haut_52=100, plus_bas_52=0, perf_12m=0.0)
+        an = PriceOnlyAnalyzer()
+        self.assertEqual(an.analyze(up).recommendation, Recommendation.ACHAT)
+        self.assertEqual(an.analyze(down).recommendation, Recommendation.VENTE)
+        self.assertEqual(an.analyze(mid).recommendation, Recommendation.CONSERVER)
+        self.assertAlmostEqual(position_52w(up), 80.0)
+        self.assertEqual(perf_score(None), 50.0)
+        self.assertEqual(perf_score(-50.0), 0.0)
+        self.assertEqual(perf_score(100.0), 100.0)
+
+    def test_load_price_only(self):
+        import tempfile
+        from pathlib import Path as _P
+        from stoxx600.loader import load
+        csv_data = "Societe,Ticker,Cours,PlusHaut52,PlusBas52,Perf12M\nA,AAA.PA,50,100,10,5.0\n"
+        with tempfile.TemporaryDirectory() as d:
+            p = _P(d) / "u.csv"
+            p.write_text(csv_data, encoding="utf-8")
+            stocks, skipped = load(p, skip_incomplete=True, price_only=True)
+        self.assertEqual(len(stocks), 1)
+
     def test_universe_coverage(self):
         constituents = (
             "Societe,Ticker,Devise,Secteur,Pays,Poids,Cours,Analystes\n"

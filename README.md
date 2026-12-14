@@ -124,6 +124,13 @@ Remplit : Objectif, Achats/Conserve/Vente (depuis le rating), Analystes, PER, PE
 MargeOp, MargeNette, Croissance, Dette (nette/capi %), Rendement, Bêta, Capi.
 Sauvegarde `.bak` + contrôle d'intégrité inclus. `--only TTE.PA,SAP.DE` pour cibler.
 
+### Analyse basée uniquement sur les prix Yahoo (sans fondamentaux)
+```bash
+python3 -m stoxx600 analyze data/stoxx600_collected.csv --price-only --skip-incomplete --out reports/
+```
+Score 0-100 = 40 % position dans la fourchette 52 semaines + 60 % performance 12 mois.
+Fonctionne pour **toutes** les valeurs collectées (pas besoin d'objectif/consensus).
+
 ## Limites des données collectées automatiquement
 
 La collecte gratuite (Yahoo/stooq) fournit : cours, fourchette 52 semaines, performance

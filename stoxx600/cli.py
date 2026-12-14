@@ -27,18 +27,22 @@ TEMPLATE = (
 )
 
 
-def _load_or_exit(path: str, skip_incomplete: bool = False):
+def _load_or_exit(path: str, skip_incomplete: bool = False, price_only: bool = False):
     try:
-        return load(path, skip_incomplete=skip_incomplete)
+        return load(path, skip_incomplete=skip_incomplete, price_only=price_only)
     except (ColumnMappingError, DataValidationError, FileNotFoundError) as exc:
         print(f"Erreur de chargement : {exc}", file=sys.stderr)
         raise SystemExit(2)
 
 
 def cmd_analyze(args: argparse.Namespace) -> int:
-    stocks, skipped = _load_or_exit(args.input, skip_incomplete=args.skip_incomplete)
-    recommender = Recommender()
-    results = recommender.analyze_all(stocks)
+    stocks, skipped = _load_or_exit(args.input, skip_incomplete=args.skip_incomplete,
+                                    price_only=args.price_only)
+    if args.price_only:
+        from .price_analysis import PriceOnlyAnalyzer
+        results = PriceOnlyAnalyzer().analyze_all(stocks)
+    else:
+        results = Recommender().analyze_all(stocks)
 
     if args.action:
         wanted = {Recommendation[args.action.upper()]}
@@ -194,6 +198,10 @@ def build_parser() -> argparse.ArgumentParser:
     p_an.add_argument("--min-score", type=float, default=None, help="score minimal requis")
     p_an.add_argument("--skip-incomplete", action="store_true",
                       help="ignore les constituants sans cours/objectif (fichier univers complet)")
+    p_an.add_argument("--price-only", action="store_true",
+                      help="analyse basée UNIQUEMENT sur les données de prix Yahoo "
+                           "(cours, 52 semaines, perf 12M, volume) — fonctionne sans "
+                           "objectif/consensus/fondamentaux")
     p_an.set_defaults(func=cmd_analyze)
 
     p_sec = sub.add_parser("sectors", help="synthèse sectorielle du portefeuille")
