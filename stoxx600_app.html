@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>STOXX 600 Analyzer — Application</title>
+<style>
+  :root { --bg:#0f1420; --panel:#171e2e; --panel2:#1e2740; --txt:#e8ecf4; --mut:#8b96ad;
+          --acc:#4f8cff; --ok:#2fbf71; --warn:#f0b429; --bad:#e5534b; --line:#2a3350; }
+  * { box-sizing:border-box; font-family:"Segoe UI",system-ui,sans-serif; }
+  body { margin:0; background:var(--bg); color:var(--txt); }
+  header { padding:14px 22px; background:var(--panel); border-bottom:1px solid var(--line);
+           display:flex; align-items:center; gap:12px; flex-wrap:wrap; }
+  header h1 { font-size:18px; margin:0; }
+  header .sub { color:var(--mut); font-size:13px; }
+  nav { display:flex; gap:6px; padding:10px 22px 0; background:var(--panel); flex-wrap:wrap; }
+  nav button { background:none; border:1px solid var(--line); color:var(--mut); padding:8px 16px;
+               border-radius:8px 8px 0 0; cursor:pointer; font-size:14px; }
+  nav button.active { background:var(--panel2); color:var(--txt); border-bottom-color:var(--panel2); }
+  main { padding:20px 22px 60px; max-width:1200px; margin:0 auto; }
+  .panel { display:none; background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:18px; }
+  .panel.active { display:block; }
+  .drop { border:2px dashed var(--line); border-radius:10px; padding:26px; text-align:center; color:var(--mut); margin-bottom:16px; }
+  .drop.over { border-color:var(--acc); color:var(--txt); }
+  input[type=file] { margin-top:10px; }
+  table { border-collapse:collapse; width:100%; font-size:13px; margin-top:12px; }
+  th, td { border-bottom:1px solid var(--line); padding:7px 9px; text-align:left; white-space:nowrap; }
+  th { color:var(--mut); cursor:pointer; position:sticky; top:0; background:var(--panel); }
+  tr:hover td { background:var(--panel2); }
+  .tag { padding:2px 9px; border-radius:20px; font-size:12px; font-weight:600; }
+  .ACHAT { background:rgba(47,191,113,.15); color:var(--ok); }
+  .CONSERVER { background:rgba(240,180,41,.15); color:var(--warn); }
+  .VENTE { background:rgba(229,83,75,.15); color:var(--bad); }
+  .kpis { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:12px; margin:14px 0; }
+  .kpi { background:var(--panel2); border:1px solid var(--line); border-radius:10px; padding:12px 14px; }
+  .kpi .v { font-size:22px; font-weight:700; }
+  .kpi .l { color:var(--mut); font-size:12px; }
+  .btn { background:var(--acc); color:#fff; border:none; padding:9px 16px; border-radius:8px; cursor:pointer; font-size:14px; margin:4px 6px 4px 0; }
+  .btn.sec { background:var(--panel2); border:1px solid var(--line); color:var(--txt); }
+  .cmd { background:#0a0e18; border:1px solid var(--line); border-radius:8px; padding:10px 12px; font-family:Consolas,monospace; font-size:13px; white-space:pre-wrap; word-break:break-all; margin-top:10px; }
+  .muted { color:var(--mut); font-size:13px; }
+  .stale { color:var(--warn); } .fresh { color:var(--ok); }
+  details { margin-top:8px; } summary { cursor:pointer; color:var(--acc); }
+  h3 { margin:18px 0 6px; font-size:15px; }
+  #toast { position:fixed; bottom:18px; right:18px; background:var(--ok); color:#fff; padding:10px 16px; border-radius:8px; display:none; }
+</style>
+</head>
+<body>
+<header>
+  <h1>📈 STOXX 600 Analyzer</h1>
+  <span class="sub">Application locale — double-cliquez ce fichier pour l'ouvrir. Aucune donnée n'est envoyée sur Internet.</span>
+</header>
+<nav>
+  <button data-tab="synthese" class="active">1. Synthèse</button>
+  <button data-tab="collecte">2. Collecte</button>
+  <button data-tab="analyse">3. Analyse</button>
+  <button data-tab="resultats">4. Résultats</button>
+</nav>
+<main>
+  <div class="drop" id="drop">
+    Glissez-déposez ici <b>data/stoxx600_collected.csv</b> et/ou <b>reports/rapport_stoxx600.json</b>
+    (ou cliquez pour choisir les fichiers)
+    <br><input type="file" id="files" multiple accept=".csv,.json">
+  </div>
+
+  <section class="panel active" id="tab-synthese">
+    <h3>Synthèse du dernier rapport</h3>
+    <div id="synthese"><p class="muted">Chargez reports/rapport_stoxx600.json pour voir la synthèse.</p></div>
+  </section>
+
+  <section class="panel" id="tab-collecte">
+    <h3>Collecte — valeurs non à jour</h3>
+    <p class="muted">Seuil : <input type="number" id="maxage" value="10" style="width:60px"> jours.
+    <button class="btn sec" onclick="renderStale()">Recalculer</button>
+    <button class="btn sec" onclick="toggleAll(true)">Tout cocher</button>
+    <button class="btn sec" onclick="toggleAll(false)">Tout décocher</button></p>
+    <p id="staleInfo" class="muted"></p>
+    <div style="max-height:340px;overflow:auto"><table id="staleTable"><thead>
+      <tr><th></th><th>Ticker</th><th>Société</th><th>Secteur</th><th>DateCollecte</th><th>Âge (j)</th></tr>
+    </thead><tbody></tbody></table></div>
+    <h3>Commandes à exécuter dans le terminal du projet</h3>
+    <button class="btn" onclick="copyCmd(collectCmd())">📋 Copier : collecte des valeurs cochées</button>
+    <button class="btn" onclick="copyCmd('python -m stoxx600 collect --delay 0.5')">📋 Copier : collecte complète (600)</button>
+    <button class="btn sec" onclick="copyCmd('python -m stoxx600 collect --force --delay 0.5')">📋 Tout re-collecter (--force)</button>
+    <div class="cmd" id="collectCmd"></div>
+  </section>
+
+  <section class="panel" id="tab-analyse">
+    <h3>Lancer l'analyse</h3>
+    <p class="muted">Depuis le dossier du projet (terminal) :</p>
+    <button class="btn" onclick="copyCmd('python -m stoxx600 analyze data/stoxx600_collected.csv --skip-incomplete --out reports/')">📋 Copier la commande d'analyse</button>
+    <button class="btn sec" onclick="copyCmd('python -m stoxx600 interactive')">📋 Mode interactif (console)</button>
+    <div class="cmd" id="analyseCmd">python -m stoxx600 analyze data/stoxx600_collected.csv --skip-incomplete --out reports/</div>
+    <p class="muted">Puis ouvrez <b>reports/rapport_stoxx600.html</b> dans le navigateur, ou rechargez ici le JSON généré (onglet Résultats).</p>
+  </section>
+
+  <section class="panel" id="tab-resultats">
+    <h3>Résultats de l'analyse</h3>
+    <p class="muted">
+      <button class="btn sec" onclick="renderResults('all')">Tout</button>
+      <button class="btn sec" onclick="renderResults('ACHAT')">🟢 ACHAT</button>
+      <button class="btn sec" onclick="renderResults('CONSERVER')">🟡 CONSERVER</button>
+      <button class="btn sec" onclick="renderResults('VENTE')">🔴 VENTE</button>
+    </p>
+    <div style="max-height:420px;overflow:auto"><table id="resTable"><thead>
+      <tr><th>Score</th><th>Avis</th><th>Société</th><th>Ticker</th><th>Cours</th><th>Objectif</th><th>Upside</th><th>PER</th><th>ROE</th><th>Bêta</th><th>12M</th></tr>
+    </thead><tbody></tbody></table></div>
+    <details><summary>Détail d'une valeur (cliquer sur une ligne)</summary><pre id="detail" class="cmd"></pre></details>
+  </section>
+</main>
+<div id="toast">✅ Copié dans le presse-papiers</div>
+<script>
+let CSV_ROWS = [], REPORT = null;
+const $ = id => document.getElementById(id);
+
+document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
+  document.querySelectorAll('nav button').forEach(x => x.classList.remove('active'));
+  document.querySelectorAll('.panel').forEach(x => x.classList.remove('active'));
+  b.classList.add('active'); $('tab-' + b.dataset.tab).classList.add('active');
+});
+
+const drop = $('drop');
+drop.ondragover = e => { e.preventDefault(); drop.classList.add('over'); };
+drop.ondragleave = () => drop.classList.remove('over');
+drop.ondrop = e => { e.preventDefault(); drop.classList.remove('over'); handleFiles(e.dataTransfer.files); };
+$('files').onchange = e => handleFiles(e.target.files);
+
+function handleFiles(files) {
+  for (const f of files) {
+    const rd = new FileReader();
+    rd.onload = () => {
+      if (f.name.endsWith('.json')) { REPORT = JSON.parse(rd.result); renderSynthese(); renderResults('all'); toast('Rapport JSON chargé'); }
+      else { CSV_ROWS = parseCSV(rd.result); renderStale(); toast('CSV chargé : ' + CSV_ROWS.length + ' lignes'); }
+    };
+    rd.readAsText(f);
+  }
+}
+
+function parseCSV(text) {
+  const rows = []; let row = [], field = '', inQ = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (inQ) { if (c === '"') { if (text[i+1] === '"') { field += '"'; i++; } else inQ = false; } else field += c; }
+    else if (c === '"') inQ = true;
+    else if (c === ',') { row.push(field); field = ''; }
+    else if (c === '\n' || c === '\r') {
+      if (c === '\r' && text[i+1] === '\n') i++;
+      row.push(field); field = '';
+      if (row.length > 1 || row[0] !== '') rows.push(row);
+      row = [];
+    } else field += c;
+  }
+  if (field !== '' || row.length) { row.push(field); rows.push(row); }
+  const head = rows.shift() || [];
+  return rows.filter(r => r.length === head.length).map(r => Object.fromEntries(head.map((h, i) => [h, r[i]])));
+}
+
+function daysOld(d) {
+  if (!d) return Infinity;
+  const t = new Date(d); if (isNaN(t)) return Infinity;
+  return Math.floor((Date.now() - t.getTime()) / 86400000);
+}
+
+function renderStale() {
+  const max = parseInt($('maxage').value || '10', 10);
+  const tb = $('staleTable').querySelector('tbody'); tb.innerHTML = '';
+  const stale = CSV_ROWS.filter(r => (r.Ticker || '').trim() && daysOld(r.DateCollecte) > max);
+  $('staleInfo').textContent = CSV_ROWS.length + ' lignes chargées — ' + stale.length + ' valeur(s) non à jour (> ' + max + ' j).';
+  stale.forEach((r, i) => {
+    const tr = tb.insertRow();
+    const age = daysOld(r.DateCollecte);
+    tr.innerHTML = '<td><input type="checkbox" class="sel" value="' + r.Ticker + '" checked></td><td>' + r.Ticker + '</td><td>' + (r.Societe||'') +
+      '</td><td>' + (r.Secteur||'') + '</td><td class="' + (age > max ? 'stale' : 'fresh') + '">' + (r.DateCollecte||'-') + '</td><td>' + (age === Infinity ? '-' : age) + '</td>';
+  });
+  $('collectCmd').textContent = collectCmd();
+}
+function toggleAll(v) { document.querySelectorAll('.sel').forEach(c => c.checked = v); $('collectCmd').textContent = collectCmd(); }
+function collectCmd() {
+  const sel = [...document.querySelectorAll('.sel:checked')].map(c => c.value);
+  if (!sel.length) return 'python -m stoxx600 collect --delay 0.5';
+  const list = sel.join(',');
+  return 'python -m stoxx600 collect --only ' + list + ' --delay 0.5' + (list.length > 60 ? '\n# (liste longue — ou simplement : python -m stoxx600 collect --delay 0.5)' : '');
+}
+
+function renderSynthese() {
+  if (!REPORT) return;
+  const s = REPORT.statistiques_portefeuille || {};
+  $('synthese').innerHTML =
+    '<div class="kpis">' +
+    kpi(s.nb_valeurs, 'valeurs analysées') + kpi(s.score_moyen, 'score moyen') +
+    kpi('🟢 ' + (s.nb_achat||0), 'ACHAT') + kpi('🟡 ' + (s.nb_conserver||0), 'CONSERVER') + kpi('🔴 ' + (s.nb_vente||0), 'VENTE') +
+    kpi(s.beta_moyen, 'bêta moyen') + kpi((s.per_forward_median||'-') + 'x', 'PER fwd médian') +
+    '</div>' +
+    '<h3>Secteurs</h3><table><thead><tr><th>Secteur</th><th>Nb</th><th>Score moyen</th><th>ACHAT</th><th>Meilleure valeur</th></tr></thead><tbody>' +
+    (REPORT.synthese_sectorielle||[]).map(x => '<tr><td>'+x.secteur+'</td><td>'+x.nb_valeurs+'</td><td>'+x.score_moyen+'</td><td>'+x.nb_achat+'</td><td>'+x.meilleure_valeur+'</td></tr>').join('') +
+    '</tbody></table><h3>Top 10</h3><table><thead><tr><th>Score</th><th>Avis</th><th>Société</th><th>Ticker</th></tr></thead><tbody>' +
+    (REPORT.resultats||[]).slice(0,10).map(r => '<tr><td>'+r.score+'</td><td><span class="tag '+r.recommandation+'">'+r.recommandation+'</span></td><td>'+r.societe+'</td><td>'+r.ticker+'</td></tr>').join('') +
+    '</tbody></table>';
+}
+function kpi(v, l) { return '<div class="kpi"><div class="v">' + v + '</div><div class="l">' + l + '</div></div>'; }
+
+function renderResults(filter) {
+  if (!REPORT) { $('resTable').querySelector('tbody').innerHTML = '<tr><td colspan="11" class="muted">Chargez reports/rapport_stoxx600.json</td></tr>'; return; }
+  const rows = (REPORT.resultats||[]).filter(r => filter === 'all' || r.recommandation === filter);
+  const tb = $('resTable').querySelector('tbody'); tb.innerHTML = '';
+  rows.forEach(r => {
+    const tr = tb.insertRow();
+    tr.style.cursor = 'pointer';
+    tr.onclick = () => { $('detail').textContent = JSON.stringify(r, null, 2); };
+    tr.innerHTML = '<td>'+r.score+'</td><td><span class="tag '+r.recommandation+'">'+r.recommandation+'</span></td><td>'+r.societe+'</td><td>'+r.ticker+'</td><td>'+(r.cours??'')+'</td><td>'+(r.objectif??'')+'</td><td>'+(r.upside_pct??'')+'%</td><td>'+(r.per??'')+'</td><td>'+(r.roe??'')+'</td><td>'+(r.beta??'')+'</td><td>'+(r.perf_12m??'')+'%</td>';
+  });
+}
+
+function copyCmd(cmd) {
+  const el = event && event.target.closest('.panel') ? null : null;
+  const target = (event && event.target && event.target.closest('.panel').querySelector('.cmd')) || null;
+  if (target) target.textContent = cmd;
+  navigator.clipboard.writeText(cmd).then(() => toast('✅ Copié dans le presse-papiers'));
+}
+function toast(msg) {
+  const t = $('toast'); t.textContent = msg; t.style.display = 'block';
+  setTimeout(() => t.style.display = 'none', 1800);
+}
+</script>
+</body>
+</html>
