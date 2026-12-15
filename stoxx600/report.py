@@ -54,7 +54,7 @@ def console_report(results: Iterable[AnalysisResult], top: int | None = None) ->
 def _row_md(i: int, r: AnalysisResult) -> str:
     s = r.stock
     return (
-        f"| {i} | {s.societe} | {s.ticker} | {s.secteur or '-'} | {s.cours:.2f} {s.devise} | {_num(s.objectif, 0, 2)} | "
+        f"| {i} | {s.societe} | {s.ticker} | {s.secteur or '-'} | {_num(s.cours, 0, 2)} {s.devise} | {_num(s.objectif, 0, 2)} | "
         f"{_fmt(s.upside, '%', 1)} | {s.achats}/{s.conserve}/{s.vente} | {_fmt(s.per, '', 1)} | {_fmt(s.perf, '', 1)} | "
         f"{_fmt(s.roe, '%', 1)} | {_fmt(s.marge_op, '%', 1)} | {_fmt(s.croissance, '%', 1)} | {_fmt(s.dette, '%', 1)} | "
         f"{_fmt(s.rendement, '%', 2)} | {_fmt(s.beta, '', 2)} | {_fmt(s.perf_12m, '%', 1)} | "
@@ -108,7 +108,7 @@ def markdown_report(results: list[AnalysisResult], source: str = "") -> str:
         s = r.stock
         out.append(
             f"### {EMOJI[r.recommendation]} {s.societe} ({s.ticker}) — {s.secteur} — score {r.score:.1f}/100, conviction {r.conviction}\n"
-            f"- Cours {s.cours:.2f} {s.devise} → objectif {s.objectif:.2f} (upside {_fmt(s.upside, '%', 1)}), capi {_fmt(s.capi, '', 0)} M{s.devise}\n"
+            f"- Cours {_num(s.cours, 0, 2)} {s.devise} → objectif {_num(s.objectif, 0, 2)} (upside {_fmt(s.upside, '%', 1)}), capi {_fmt(s.capi, '', 0)} M{s.devise}\n"
             f"- Consensus : {s.achats} achats / {s.conserve} conserver / {s.vente} vente sur {s.analystes} analystes\n"
             f"- PER {_fmt(s.per, '', 1)} (forward {_fmt(s.perf, '', 1)}) | ROE {_fmt(s.roe, '%', 1)} | marge op. {_fmt(s.marge_op, '%', 1)} | "
             f"croissance {_fmt(s.croissance, '%', 1)}\n"
@@ -156,7 +156,7 @@ def html_report(results: list[AnalysisResult], source: str = "") -> str:
             "<tr>"
             f"<td>{i}</td><td><b>{esc(s.societe)}</b><br><small>{esc(s.ticker)}</small></td>"
             f"<td>{esc(s.secteur or '-')}</td>"
-            f"<td>{s.cours:.2f} {esc(s.devise)}</td><td>{s.objectif:.2f}</td>"
+            f"<td>{_num(s.cours, 0, 2)} {esc(s.devise)}</td><td>{_num(s.objectif, 0, 2)}</td>"
             f"<td>{_fmt(s.upside, '%', 1)}</td><td>{s.achats}/{s.conserve}/{s.vente}</td>"
             f"<td>{_fmt(s.per, '', 1)}</td><td>{_fmt(s.perf, '', 1)}</td><td>{_fmt(s.roe, '%', 1)}</td>"
             f"<td>{_fmt(s.marge_op, '%', 1)}</td><td>{_fmt(s.croissance, '%', 1)}</td>"
