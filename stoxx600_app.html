@@ -274,11 +274,12 @@ async function saveFmpKeyEncrypted() {
     {name: 'PBKDF2', salt, iterations: 100000, hash: 'SHA-256'}, km,
     {name: 'AES-GCM', length: 256}, false, ['encrypt']);
   const ct = await crypto.subtle.encrypt({name: 'AES-GCM', iv}, aesKey, enc.encode(key));
-  const blob = new Blob([salt, iv, new Uint8Array(ct)], {type: 'application/octet-stream'});
-  const b64 = await new Promise(res => { const r = new FileReader(); r.onload = () => res(r.result); r.readAsDataURL(blob); });
-  const token = b64.split(',')[1];  // base64(salt||iv||ct) — même format que stoxx600.secret_store
+  const buf = new Uint8Array(16 + 12 + ct.byteLength);
+  buf.set(salt, 0); buf.set(iv, 16); buf.set(new Uint8Array(ct), 28);
+  let bin = ''; buf.forEach(b => bin += String.fromCharCode(b));
+  const token = btoa(bin);  // base64(salt||iv||ct) en TEXTE — même format que stoxx600.secret_store
   const a = document.createElement('a');
-  a.href = 'data:application/octet-stream;base64,' + token;
+  a.href = 'data:text/plain;base64,' + btoa(token);
   a.download = 'fmp_key.enc';
   a.click();
   toast('✅ fmp_key.enc téléchargé — enregistrez-le dans data\\');
