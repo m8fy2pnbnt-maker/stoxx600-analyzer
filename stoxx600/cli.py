@@ -27,9 +27,9 @@ TEMPLATE = (
 )
 
 
-def _load_or_exit(path: str, skip_incomplete: bool = False, price_only: bool = False):
+def _load_or_exit(path: str, skip_incomplete: bool = False, price_only: bool = False, partial: bool = False):
     try:
-        return load(path, skip_incomplete=skip_incomplete, price_only=price_only)
+        return load(path, skip_incomplete=skip_incomplete, price_only=price_only, partial=partial)
     except (ColumnMappingError, DataValidationError, FileNotFoundError) as exc:
         print(f"Erreur de chargement : {exc}", file=sys.stderr)
         raise SystemExit(2)
@@ -37,12 +37,13 @@ def _load_or_exit(path: str, skip_incomplete: bool = False, price_only: bool = F
 
 def cmd_analyze(args: argparse.Namespace) -> int:
     stocks, skipped = _load_or_exit(args.input, skip_incomplete=args.skip_incomplete,
-                                    price_only=args.price_only)
+                                    price_only=args.price_only,
+                                    partial=getattr(args, "partial", False))
     if args.price_only:
         from .price_analysis import PriceOnlyAnalyzer
         results = PriceOnlyAnalyzer().analyze_all(stocks)
     else:
-        results = Recommender().analyze_all(stocks)
+        results = Recommender(partial=getattr(args, "partial", False)).analyze_all(stocks)
 
     if args.action:
         wanted = {Recommendation[args.action.upper()]}
@@ -53,7 +54,12 @@ def cmd_analyze(args: argparse.Namespace) -> int:
     print(console_report(results, top=args.top))
     print()
     stats = portfolio_stats(results)
+    modes = {}
+    for r in results:
+        m = r.details.get("mode", "complet") if isinstance(r.details, dict) else "complet"
+        modes[m] = modes.get(m, 0) + 1
     print(f"Analysées : {stats['nb_valeurs']} valeurs"
+          + (f" — {modes.get('complet', 0)} complètes, {modes.get('partiel', 0)} partielles" if modes.get('partiel') else "")
           + (f" ({skipped} constituants ignorés, données manquantes)" if skipped else "")
           + f" | score moyen {stats['score_moyen']} | "
           f"ACHAT {stats['nb_achat']} / CONSERVER {stats['nb_conserver']} / VENTE {stats['nb_vente']} | "
@@ -202,6 +208,10 @@ def build_parser() -> argparse.ArgumentParser:
                       help="analyse basée UNIQUEMENT sur les données de prix Yahoo "
                            "(cours, 52 semaines, perf 12M, volume) — fonctionne sans "
                            "objectif/consensus/fondamentaux")
+    p_an.add_argument("--partial", action="store_true",
+                      help="analyse TOUTES les valeurs : complète si toutes les données sont "
+                           "présentes, partielle (poids renormalisés) sinon — au lieu de "
+                           "ignorer les lignes incomplètes")
     p_an.set_defaults(func=cmd_analyze)
 
     p_sec = sub.add_parser("sectors", help="synthèse sectorielle du portefeuille")
