@@ -542,7 +542,7 @@ class TestFetcher(unittest.TestCase):
         html = _P(__file__).resolve().parent.parent / "stoxx600_app.html"
         self.assertTrue(html.exists())
         content = html.read_text(encoding="utf-8")
-        for marker in ("tab-synthese", "tab-collecte", "tab-analyse", "tab-resultats", "tab-commandes", "parseCSV", "ALL_CMDS", "--partial", "--price-only", "collect_fmp"):
+        for marker in ("tab-synthese", "tab-collecte", "tab-analyse", "tab-resultats", "tab-commandes", "parseCSV", "ALL_CMDS", "--partial", "--price-only", "collect_fmp", "finance.yahoo.com/quote/", "zonebourse.com/recherche"):
             self.assertIn(marker, content)
 
     def test_price_only_analysis(self):

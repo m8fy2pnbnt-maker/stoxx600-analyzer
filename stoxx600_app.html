@@ -117,7 +117,7 @@
       <button class="btn sec" onclick="renderResults('mode:partiel')">◐ partielles</button>
     </p>
     <div style="max-height:420px;overflow:auto"><table id="resTable"><thead>
-      <tr><th>Score</th><th>Avis</th><th>Mode</th><th>Société</th><th>Ticker</th><th>Cours</th><th>Objectif</th><th>Upside</th><th>PER</th><th>ROE</th><th>Bêta</th><th>12M</th></tr>
+      <tr><th>Score</th><th>Avis</th><th>Mode</th><th>Société</th><th>Ticker</th><th>Cours</th><th>Objectif</th><th>Upside</th><th>PER</th><th>ROE</th><th>Bêta</th><th>12M</th><th>🔗 Infos</th></tr>
     </thead><tbody></tbody></table></div>
     <details><summary>Détail d'une valeur (cliquer sur une ligne)</summary><pre id="detail" class="cmd"></pre></details>
   </section>
@@ -237,6 +237,9 @@ function renderResults(filter) {
     const tr = tb.insertRow();
     tr.style.cursor = 'pointer';
     tr.onclick = () => { $('detail').textContent = JSON.stringify(r, null, 2); };
+    const yq = 'https://finance.yahoo.com/quote/' + encodeURIComponent(r.ticker) + '/';
+    const zb = 'https://www.zonebourse.com/recherche/?q=' + encodeURIComponent(r.societe + ' ' + r.ticker);
+    const ms = 'https://www.marketwatch.com/investing/stock/' + encodeURIComponent(r.ticker);
     tr.innerHTML = '<td>'+r.score+'</td><td><span class="tag '+r.recommandation+'">'+r.recommandation+'</span></td><td>'+r.societe+'</td><td>'+r.ticker+'</td><td>'+(r.cours??'')+'</td><td>'+(r.objectif??'')+'</td><td>'+(r.upside_pct??'')+'%</td><td>'+(r.per??'')+'</td><td>'+(r.roe??'')+'</td><td>'+(r.beta??'')+'</td><td>'+(r.perf_12m??'')+'%</td>';
   });
 }
