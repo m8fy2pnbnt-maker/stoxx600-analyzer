@@ -61,4 +61,10 @@ def save_encrypted(path: str | Path, plain: str, passphrase: str) -> Path:
 
 
 def load_encrypted(path: str | Path, passphrase: str) -> str:
-    return decrypt_secret(Path(path).read_text(encoding="ascii").strip(), passphrase)
+    """Accepte un fichier base64 (texte) ou binaire brut (salt||iv||ct)."""
+    raw = Path(path).read_bytes()
+    try:
+        token = raw.decode("ascii").strip()
+        return decrypt_secret(token, passphrase)
+    except UnicodeDecodeError:
+        return decrypt_secret(base64.b64encode(raw).decode("ascii"), passphrase)
