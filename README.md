@@ -107,6 +107,16 @@ python3 -m stoxx600 app
 python3 -m unittest discover -s tests
 ```
 
+### Forfait FMP Basic (gratuit, 250 appels/jour)
+Couverture Basic (cf. https://site.financialmodelingprep.com/pricing-plans) :
+- **EOD (historique de prix)** : inclus, couverture globale → Cours, PlusHaut52, PlusBas52, Perf12M, Volume collectés pour les 600 valeurs ;
+- **Fondamentaux** (quote détaillé, ratios-ttm, price-target, rating, balance-sheet) : limités à ~87 symboles US (AAPL, TSLA, AMZN + 84 autres) — hors US, le script ne les appelle pas en mode Basic.
+```bash
+python tools/collect_fmp.py --key-file data\fmp_key.enc --plan basic --delay 1.0
+# forfait payant (Starter US / Premium US+UK+CA / Ultimate global) :
+python tools/collect_fmp.py --key-file data\fmp_key.enc --plan ultimate --delay 1.0
+```
+
 ### Clé FMP chiffrée (recommandé)
 Depuis l'application HTML (onglet « Commandes rapides ») : renseignez la clé FMP + une
 passphrase → téléchargez `fmp_key.enc` et enregistrez-le dans `data\`. Les commandes FMP
