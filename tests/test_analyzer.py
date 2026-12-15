@@ -602,6 +602,21 @@ class TestFetcher(unittest.TestCase):
             stocks, _ = load(p, partial=True)
         self.assertEqual(len(stocks), 1)
 
+    def test_secret_store(self):
+        from stoxx600.secret_store import encrypt_secret, decrypt_secret, save_encrypted, load_encrypted
+        import tempfile
+        from pathlib import Path as _P
+        token = encrypt_secret("CLE_TEST", "pass")
+        self.assertEqual(decrypt_secret(token, "pass"), "CLE_TEST")
+        try:
+            decrypt_secret(token, "mauvais")
+            self.fail("mauvaise passphrase aurait dû échouer")
+        except Exception:
+            pass
+        with tempfile.TemporaryDirectory() as d:
+            p = save_encrypted(_P(d) / "k.enc", "CLE2", "p2")
+            self.assertEqual(load_encrypted(p, "p2"), "CLE2")
+
     def test_universe_coverage(self):
         constituents = (
             "Societe,Ticker,Devise,Secteur,Pays,Poids,Cours,Analystes\n"

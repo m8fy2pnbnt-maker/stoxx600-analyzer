@@ -83,8 +83,8 @@
     <button class="btn" onclick="copyCmd(collectCmd())">📋 Copier : collecte des valeurs cochées</button>
     <button class="btn" onclick="copyCmd('python -m stoxx600 collect --delay 0.5')">📋 Copier : collecte complète (600)</button>
     <button class="btn sec" onclick="copyCmd('python -m stoxx600 collect --force --delay 0.5')">📋 Tout re-collecter (--force)</button>
-    <button class="btn sec" onclick="copyCmd('python tools/collect_fmp.py --limit 20 --delay 1.0')">📋 Fondamentaux FMP (top 20, clé FMP_API_KEY requise)</button>
-    <button class="btn sec" onclick="copyCmd('python tools/collect_fmp.py --delay 1.0')">📋 Fondamentaux FMP (600)</button>
+    <button class="btn sec" onclick="copyCmd('python tools/collect_fmp.py --key-file data\\fmp_key.enc --limit 20 --delay 1.0')">📋 Fondamentaux FMP (top 20, clé chiffrée)</button>
+    <button class="btn sec" onclick="copyCmd('python tools/collect_fmp.py --key-file data\\fmp_key.enc --delay 1.0')">📋 Fondamentaux FMP (600, clé chiffrée)</button>
     <div class="cmd" id="collectCmd"></div>
   </section>
 
@@ -122,6 +122,17 @@
     <details><summary>Détail d'une valeur (cliquer sur une ligne)</summary><pre id="detail" class="cmd"></pre></details>
   </section>
   <section class="panel" id="tab-commandes">
+    <h3>🔑 Clé API FMP — stockage chiffré local</h3>
+    <p class="muted">La clé est chiffrée (PBKDF2-SHA256 100 000 itérations + AES-256-GCM) avec votre passphrase,
+    puis téléchargée sous forme de fichier <b>fmp_key.enc</b> à enregistrer dans <b>data\</b>.
+    La passphrase n'est jamais stockée. Les commandes FMP utilisent ensuite <code>--key-file data\fmp_key.enc</code>
+    (la passphrase sera redemandée dans le terminal).</p>
+    <p>
+      <input type="password" id="fmpKey" placeholder="Clé API FMP" style="width:280px">
+      <input type="password" id="fmpPass" placeholder="Passphrase (non stockée)" style="width:220px">
+      <button class="btn" onclick="saveFmpKeyEncrypted()">💾 Chiffrer et télécharger data/fmp_key.enc</button>
+    </p>
+    <p class="muted">⚠️ Sans la passphrase, le fichier est illisible. Ne commitez jamais fmp_key.enc ni la clé en clair.</p>
     <h3>Toutes les commandes (cliquer pour copier)</h3>
     <div id="cmdList"></div>
   </section>
@@ -235,8 +246,8 @@ const ALL_CMDS = [
   ['Collecte des valeurs non à jour uniquement', 'python -m stoxx600 collect --delay 0.5  # les fraîches (<10 j) sont ignorées'],
   ['Re-collecter tout (forcé)', 'python -m stoxx600 collect --force --delay 0.5'],
   ['Collecte ciblée', 'python -m stoxx600 collect --only TTE.PA,SAP.DE --delay 0.5'],
-  ['Fondamentaux FMP (top 20)', 'python tools/collect_fmp.py --limit 20 --delay 1.0  # set FMP_API_KEY=... d abord'],
-  ['Fondamentaux FMP (600)', 'python tools/collect_fmp.py --delay 1.0'],
+  ['Fondamentaux FMP (top 20, clé chiffrée)', 'python tools/collect_fmp.py --key-file data\\fmp_key.enc --limit 20 --delay 1.0'],
+  ['Fondamentaux FMP (600, clé chiffrée)', 'python tools/collect_fmp.py --key-file data\\fmp_key.enc --delay 1.0'],
   ['Analyse complète seule', 'python -m stoxx600 analyze data/stoxx600_collected.csv --skip-incomplete --out reports/'],
   ['Analyse complète + partielle (recommandé)', 'python -m stoxx600 analyze data/stoxx600_collected.csv --partial --out reports/'],
   ['Analyse prix seul (Yahoo)', 'python -m stoxx600 analyze data/stoxx600_collected.csv --price-only --skip-incomplete --out reports/'],
@@ -250,6 +261,28 @@ const ALL_CMDS = [
 document.getElementById('cmdList').innerHTML = ALL_CMDS.map(c =>
   '<div style="margin:6px 0"><button class="btn sec" onclick="copyCmd(&quot;' + c[1].replace(/"/g,'&quot;') + '&quot;)">📋</button> ' +
   '<b>' + c[0] + '</b><div class="cmd">' + c[1] + '</div></div>').join('');
+
+async function saveFmpKeyEncrypted() {
+  const key = document.getElementById('fmpKey').value.trim();
+  const pass = document.getElementById('fmpPass').value;
+  if (!key || !pass) { toast('⚠️ Renseignez la clé FMP et la passphrase'); return; }
+  const enc = new TextEncoder();
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const km = await crypto.subtle.importKey('raw', enc.encode(pass), 'PBKDF2', false, ['deriveKey']);
+  const aesKey = await crypto.subtle.deriveKey(
+    {name: 'PBKDF2', salt, iterations: 100000, hash: 'SHA-256'}, km,
+    {name: 'AES-GCM', length: 256}, false, ['encrypt']);
+  const ct = await crypto.subtle.encrypt({name: 'AES-GCM', iv}, aesKey, enc.encode(key));
+  const blob = new Blob([salt, iv, new Uint8Array(ct)], {type: 'application/octet-stream'});
+  const b64 = await new Promise(res => { const r = new FileReader(); r.onload = () => res(r.result); r.readAsDataURL(blob); });
+  const token = b64.split(',')[1];  // base64(salt||iv||ct) — même format que stoxx600.secret_store
+  const a = document.createElement('a');
+  a.href = 'data:application/octet-stream;base64,' + token;
+  a.download = 'fmp_key.enc';
+  a.click();
+  toast('✅ fmp_key.enc téléchargé — enregistrez-le dans data\\');
+}
 
 function copyCmd(cmd) {
   const el = event && event.target.closest('.panel') ? null : null;

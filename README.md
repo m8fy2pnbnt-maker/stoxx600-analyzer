@@ -107,6 +107,15 @@ python3 -m stoxx600 app
 python3 -m unittest discover -s tests
 ```
 
+### Clé FMP chiffrée (recommandé)
+Depuis l'application HTML (onglet « Commandes rapides ») : renseignez la clé FMP + une
+passphrase → téléchargez `fmp_key.enc` et enregistrez-le dans `data\`. Les commandes FMP
+utilisent alors `--key-file data\fmp_key.enc` (passphrase redemandée dans le terminal) :
+```bash
+python tools/collect_fmp.py --key-file data\fmp_key.enc --limit 20 --delay 1.0
+```
+Format : PBKDF2-SHA256 (100 000 itérations) + AES-256-GCM — la passphrase n'est jamais stockée.
+
 ### Collecte des fondamentaux via FMP (clé API requise)
 
 ⚠️ **Sécurité** : ne jamais écrire la clé API dans le code ni la commiter — utilisez
