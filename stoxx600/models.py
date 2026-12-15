@@ -71,7 +71,7 @@ class Stock:
     @property
     def upside(self) -> Optional[float]:
         """Potentiel de hausse en % : (objectif - cours) / cours * 100."""
-        if self.cours <= 0 or self.objectif <= 0:
+        if not self.cours or self.cours <= 0 or not self.objectif or self.objectif <= 0:
             return None
         return (self.objectif - self.cours) / self.cours * 100.0
 

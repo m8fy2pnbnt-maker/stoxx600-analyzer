@@ -20,6 +20,13 @@ def _fmt(v, suffix: str = "", digits: int = 2) -> str:
     return f"{v:.{digits}f}{suffix}"
 
 
+def _num(v, width: int, dec: int) -> str:
+    """Formate un nombre pour le rapport console/Markdown, '—' si absent."""
+    if v is None:
+        return "—" if width == 0 else f"{'—':>{width}}"
+    return f"{v:>{width}.{dec}f}"
+
+
 def console_report(results: Iterable[AnalysisResult], top: int | None = None) -> str:
     results = sorted(results, key=lambda r: r.score, reverse=True)
     if top:
@@ -34,7 +41,7 @@ def console_report(results: Iterable[AnalysisResult], top: int | None = None) ->
         s = r.stock
         acv = f"{s.achats}/{s.conserve}/{s.vente}"
         lines.append(
-            f"{s.societe[:14]:<15}{(s.secteur or '-')[:12]:<13}{s.cours:>9.2f}{s.objectif:>9.2f}"
+            f"{s.societe[:14]:<15}{(s.secteur or '-')[:12]:<13}{s.cours:>9.2f}{_num(s.objectif, 9, 2)}"
             f"{_fmt(s.upside, '%', 1):>8}{acv:>9}{_fmt(s.per, '', 1):>6}{_fmt(s.perf, '', 1):>6}"
             f"{_fmt(s.roe, '%', 1):>6}{_fmt(s.marge_op, '%', 1):>6}{_fmt(s.croissance, '%', 1):>8}"
             f"{_fmt(s.dette, '%', 1):>7}{_fmt(s.rendement, '%', 1):>6}{_fmt(s.beta, '', 2):>5}"
@@ -47,7 +54,7 @@ def console_report(results: Iterable[AnalysisResult], top: int | None = None) ->
 def _row_md(i: int, r: AnalysisResult) -> str:
     s = r.stock
     return (
-        f"| {i} | {s.societe} | {s.ticker} | {s.secteur or '-'} | {s.cours:.2f} {s.devise} | {s.objectif:.2f} | "
+        f"| {i} | {s.societe} | {s.ticker} | {s.secteur or '-'} | {s.cours:.2f} {s.devise} | {_num(s.objectif, 0, 2)} | "
         f"{_fmt(s.upside, '%', 1)} | {s.achats}/{s.conserve}/{s.vente} | {_fmt(s.per, '', 1)} | {_fmt(s.perf, '', 1)} | "
         f"{_fmt(s.roe, '%', 1)} | {_fmt(s.marge_op, '%', 1)} | {_fmt(s.croissance, '%', 1)} | {_fmt(s.dette, '%', 1)} | "
         f"{_fmt(s.rendement, '%', 2)} | {_fmt(s.beta, '', 2)} | {_fmt(s.perf_12m, '%', 1)} | "
