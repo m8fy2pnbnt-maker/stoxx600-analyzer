@@ -155,14 +155,24 @@ def main() -> int:
     ap = argparse.ArgumentParser(description="Collecte des fondamentaux STOXX 600 via FMP")
     ap.add_argument("--api-key", default=os.environ.get("FMP_API_KEY", ""),
                     help="clé API FMP (ou variable FMP_API_KEY)")
+    ap.add_argument("--key-file", default=None,
+                    help="fichier chiffré (data/fmp_key.enc) contenant la clé ; la passphrase est demandée dans le terminal")
     ap.add_argument("--constituents", default="data/stoxx600_full.csv")
     ap.add_argument("--out", default="data/stoxx600_collected.csv")
     ap.add_argument("--limit", type=int, default=None)
     ap.add_argument("--delay", type=float, default=1.0, help="délai entre valeurs (s)")
     ap.add_argument("--only", default=None, help="tickers séparés par des virgules")
     args = ap.parse_args()
+    if args.key_file:
+        import getpass
+        from stoxx600.secret_store import load_encrypted
+        try:
+            args.api_key = load_encrypted(args.key_file, getpass.getpass("Passphrase du fichier chiffré : "))
+        except Exception as exc:
+            print(f"Erreur déchiffrement de {args.key_file} : {exc}", file=sys.stderr)
+            return 2
     if not args.api_key:
-        print("Erreur : indiquez --api-key ou définissez FMP_API_KEY "
+        print("Erreur : indiquez --api-key, --key-file, ou définissez FMP_API_KEY "
               "(compte gratuit sur financialmodelingprep.com).", file=sys.stderr)
         return 2
 
