@@ -55,6 +55,7 @@
   <button data-tab="collecte">2. Collecte</button>
   <button data-tab="analyse">3. Analyse</button>
   <button data-tab="resultats">4. Résultats</button>
+  <button data-tab="commandes">5. Commandes rapides</button>
 </nav>
 <main>
   <div class="drop" id="drop">
@@ -82,15 +83,26 @@
     <button class="btn" onclick="copyCmd(collectCmd())">📋 Copier : collecte des valeurs cochées</button>
     <button class="btn" onclick="copyCmd('python -m stoxx600 collect --delay 0.5')">📋 Copier : collecte complète (600)</button>
     <button class="btn sec" onclick="copyCmd('python -m stoxx600 collect --force --delay 0.5')">📋 Tout re-collecter (--force)</button>
+    <button class="btn sec" onclick="copyCmd('python tools/collect_fmp.py --limit 20 --delay 1.0')">📋 Fondamentaux FMP (top 20, clé FMP_API_KEY requise)</button>
+    <button class="btn sec" onclick="copyCmd('python tools/collect_fmp.py --delay 1.0')">📋 Fondamentaux FMP (600)</button>
     <div class="cmd" id="collectCmd"></div>
   </section>
 
   <section class="panel" id="tab-analyse">
     <h3>Lancer l'analyse</h3>
     <p class="muted">Depuis le dossier du projet (terminal) :</p>
-    <button class="btn" onclick="copyCmd('python -m stoxx600 analyze data/stoxx600_collected.csv --skip-incomplete --out reports/')">📋 Copier la commande d'analyse</button>
+    <p class="muted">Analyse complète (valeurs avec objectif+consensus) :</p>
+    <button class="btn" onclick="copyCmd('python -m stoxx600 analyze data/stoxx600_collected.csv --skip-incomplete --out reports/')">📋 Analyse complète seule</button>
+    <p class="muted">Analyse complète + partielle (toutes les valeurs, poids renormalisés si données manquantes) :</p>
+    <button class="btn" onclick="copyCmd('python -m stoxx600 analyze data/stoxx600_collected.csv --partial --out reports/')">📋 Analyse --partial (recommandé)</button>
+    <p class="muted">Analyse basée uniquement sur les prix Yahoo (cours, 52 sem, perf 12M) :</p>
+    <button class="btn" onclick="copyCmd('python -m stoxx600 analyze data/stoxx600_collected.csv --price-only --skip-incomplete --out reports/')">📋 Analyse --price-only</button>
+    <p class="muted">Autres commandes :</p>
+    <button class="btn sec" onclick="copyCmd('python -m stoxx600 sectors data/stoxx600_collected.csv')">📋 Synthèse sectorielle</button>
+    <button class="btn sec" onclick="copyCmd('python -m stoxx600 coverage data/stoxx600_collected.csv')">📋 Couverture de l'univers (600)</button>
     <button class="btn sec" onclick="copyCmd('python -m stoxx600 interactive')">📋 Mode interactif (console)</button>
-    <div class="cmd" id="analyseCmd">python -m stoxx600 analyze data/stoxx600_collected.csv --skip-incomplete --out reports/</div>
+    <button class="btn sec" onclick="copyCmd('python -m stoxx600 template')">📋 Modèle CSV</button>
+    <div class="cmd" id="analyseCmd">python -m stoxx600 analyze data/stoxx600_collected.csv --partial --out reports/</div>
     <p class="muted">Puis ouvrez <b>reports/rapport_stoxx600.html</b> dans le navigateur, ou rechargez ici le JSON généré (onglet Résultats).</p>
   </section>
 
@@ -101,11 +113,17 @@
       <button class="btn sec" onclick="renderResults('ACHAT')">🟢 ACHAT</button>
       <button class="btn sec" onclick="renderResults('CONSERVER')">🟡 CONSERVER</button>
       <button class="btn sec" onclick="renderResults('VENTE')">🔴 VENTE</button>
+      <button class="btn sec" onclick="renderResults('mode:complet')">✔ complètes</button>
+      <button class="btn sec" onclick="renderResults('mode:partiel')">◐ partielles</button>
     </p>
     <div style="max-height:420px;overflow:auto"><table id="resTable"><thead>
-      <tr><th>Score</th><th>Avis</th><th>Société</th><th>Ticker</th><th>Cours</th><th>Objectif</th><th>Upside</th><th>PER</th><th>ROE</th><th>Bêta</th><th>12M</th></tr>
+      <tr><th>Score</th><th>Avis</th><th>Mode</th><th>Société</th><th>Ticker</th><th>Cours</th><th>Objectif</th><th>Upside</th><th>PER</th><th>ROE</th><th>Bêta</th><th>12M</th></tr>
     </thead><tbody></tbody></table></div>
     <details><summary>Détail d'une valeur (cliquer sur une ligne)</summary><pre id="detail" class="cmd"></pre></details>
+  </section>
+  <section class="panel" id="tab-commandes">
+    <h3>Toutes les commandes (cliquer pour copier)</h3>
+    <div id="cmdList"></div>
   </section>
 </main>
 <div id="toast">✅ Copié dans le presse-papiers</div>
@@ -201,7 +219,8 @@ function kpi(v, l) { return '<div class="kpi"><div class="v">' + v + '</div><div
 
 function renderResults(filter) {
   if (!REPORT) { $('resTable').querySelector('tbody').innerHTML = '<tr><td colspan="11" class="muted">Chargez reports/rapport_stoxx600.json</td></tr>'; return; }
-  const rows = (REPORT.resultats||[]).filter(r => filter === 'all' || r.recommandation === filter);
+  let rows = (REPORT.resultats||[]).filter(r => filter === 'all' || r.recommandation === filter);
+  if (filter.startsWith('mode:')) rows = (REPORT.resultats||[]).filter(r => (r.details && r.details.mode) === filter.slice(5));
   const tb = $('resTable').querySelector('tbody'); tb.innerHTML = '';
   rows.forEach(r => {
     const tr = tb.insertRow();
@@ -210,6 +229,27 @@ function renderResults(filter) {
     tr.innerHTML = '<td>'+r.score+'</td><td><span class="tag '+r.recommandation+'">'+r.recommandation+'</span></td><td>'+r.societe+'</td><td>'+r.ticker+'</td><td>'+(r.cours??'')+'</td><td>'+(r.objectif??'')+'</td><td>'+(r.upside_pct??'')+'%</td><td>'+(r.per??'')+'</td><td>'+(r.roe??'')+'</td><td>'+(r.beta??'')+'</td><td>'+(r.perf_12m??'')+'%</td>';
   });
 }
+
+const ALL_CMDS = [
+  ['Collecte complète (600, prix Yahoo/stooq)', 'python -m stoxx600 collect --delay 0.5'],
+  ['Collecte des valeurs non à jour uniquement', 'python -m stoxx600 collect --delay 0.5  # les fraîches (<10 j) sont ignorées'],
+  ['Re-collecter tout (forcé)', 'python -m stoxx600 collect --force --delay 0.5'],
+  ['Collecte ciblée', 'python -m stoxx600 collect --only TTE.PA,SAP.DE --delay 0.5'],
+  ['Fondamentaux FMP (top 20)', 'python tools/collect_fmp.py --limit 20 --delay 1.0  # set FMP_API_KEY=... d abord'],
+  ['Fondamentaux FMP (600)', 'python tools/collect_fmp.py --delay 1.0'],
+  ['Analyse complète seule', 'python -m stoxx600 analyze data/stoxx600_collected.csv --skip-incomplete --out reports/'],
+  ['Analyse complète + partielle (recommandé)', 'python -m stoxx600 analyze data/stoxx600_collected.csv --partial --out reports/'],
+  ['Analyse prix seul (Yahoo)', 'python -m stoxx600 analyze data/stoxx600_collected.csv --price-only --skip-incomplete --out reports/'],
+  ['Synthèse sectorielle', 'python -m stoxx600 sectors data/stoxx600_collected.csv'],
+  ['Couverture de l univers', 'python -m stoxx600 coverage data/stoxx600_collected.csv'],
+  ['Mode interactif (console)', 'python -m stoxx600 interactive'],
+  ['Application HTML (celle-ci)', 'python -m stoxx600 app'],
+  ['Modèle de CSV', 'python -m stoxx600 template'],
+  ['Tests', 'python -m unittest discover -s tests'],
+];
+document.getElementById('cmdList').innerHTML = ALL_CMDS.map(c =>
+  '<div style="margin:6px 0"><button class="btn sec" onclick="copyCmd(&quot;' + c[1].replace(/"/g,'&quot;') + '&quot;)">📋</button> ' +
+  '<b>' + c[0] + '</b><div class="cmd">' + c[1] + '</div></div>').join('');
 
 function copyCmd(cmd) {
   const el = event && event.target.closest('.panel') ? null : null;
