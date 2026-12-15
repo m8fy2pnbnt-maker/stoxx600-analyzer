@@ -38,7 +38,7 @@ BASE = "https://financialmodelingprep.com/stable"
 V3 = "https://financialmodelingprep.com/api/v3"
 
 
-def fmp_call(ep: str, sym: str, api_key: str, extra: str = ""):
+def fmp_call(ep: str, sym: str, api_key: str, extra: str = "", v3_ep: str | None = None):
     """Appelle un endpoint FMP : /stable/ d'abord, repli /api/v3/ si HTTP 402
     (le tier gratuit couvre /api/v3/ pour les marchés globaux)."""
     try:
@@ -48,7 +48,7 @@ def fmp_call(ep: str, sym: str, api_key: str, extra: str = ""):
             extra_q = extra.lstrip("&")
             sep = "&" if extra_q else ""
             try:
-                return http_json(f"{V3}/{ep}/{sym}?{extra_q}{sep}apikey={api_key}")
+                return http_json(f"{V3}/{v3_ep or ep}/{sym}?{extra_q}{sep}apikey={api_key}")
             except RuntimeError as exc2:
                 if "403" in str(exc2) or "402" in str(exc2):
                     raise RuntimeError(
@@ -85,7 +85,8 @@ def fetch_eod_history(symbol: str, api_key: str, days: int = 400) -> dict:
     import datetime as _dt
     today = _dt.date.today()
     frm = (today - _dt.timedelta(days=days)).isoformat()
-    hist = fmp_call("eod", symbol, api_key, extra=f"&from={frm}&to={today.isoformat()}")
+    hist = fmp_call("historical-price-eod/full", symbol, api_key,
+                   extra=f"&from={frm}&to={today.isoformat()}", v3_ep="historical-price-full")
     if not hist:
         return {}
     hist = sorted(hist, key=lambda r: r.get("date", ""))
