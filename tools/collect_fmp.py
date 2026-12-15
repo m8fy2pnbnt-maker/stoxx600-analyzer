@@ -79,9 +79,42 @@ def search_symbol(query: str, api_key: str) -> str | None:
     return None
 
 
-def fetch_fundamentals(symbol: str, api_key: str) -> dict:
+def fetch_eod_history(symbol: str, api_key: str, days: int = 400) -> dict:
+    """Historique de prix EOD (inclus en Basic, couverture globale) : /stable/eod.
+    En déduit Cours, PlusHaut52, PlusBas52, Perf12M, Volume moyen 30 j."""
+    import datetime as _dt
+    today = _dt.date.today()
+    frm = (today - _dt.timedelta(days=days)).isoformat()
+    hist = fmp_call("eod", symbol, api_key, extra=f"&from={frm}&to={today.isoformat()}")
+    if not hist:
+        return {}
+    hist = sorted(hist, key=lambda r: r.get("date", ""))
+    closes = [r for r in hist if r.get("close")]
+    if not closes:
+        return {}
+    last = closes[-1]
+    year = closes[-252:] if len(closes) >= 252 else closes
+    vols = [r.get("volume", 0) for r in closes[-30:]]
+    out = {
+        "Cours": last.get("close"),
+        "PlusHaut52": max(r.get("high", 0) for r in year),
+        "PlusBas52": min(r.get("low", float("inf")) for r in year),
+        "Volume": round(sum(vols) / len(vols)) if vols else None,
+    }
+    if len(closes) > 1:
+        out["Perf12M"] = round((last["close"] / closes[0]["close"] - 1) * 100, 2)
+    return {k: v for k, v in out.items() if v is not None}
+
+
+US_SUFFIXES = ("", ".US")
+
+
+def fetch_fundamentals(symbol: str, api_key: str, plan: str = "basic") -> dict:
     out = {}
     sym = _alias_for(symbol)  # FMP attend le symbole complet avec suffixe (GSK.L, SAP.DE...)
+    is_us = sym.split(".")[-1] in ("US", "") if "." in sym or True else True
+    is_us = ("." not in sym) or sym.endswith(".US")
+    basic_us_only = (plan == "basic")
     q = fmp_call("quote", sym, api_key)
     if not q or (isinstance(q, dict) and q.get("Error Message")):
         # repli : recherche de symbole par nom
@@ -99,6 +132,9 @@ def fetch_fundamentals(symbol: str, api_key: str) -> dict:
     out["PER"] = q.get("pe")
     out["Beta"] = q.get("beta")
     out["Volume"] = q.get("avgVolume")
+    if basic_us_only and not is_us:
+        # Basic: fondamentaux (price-target, ratios, rating, balance-sheet) limités à ~87 symboles US
+        return out
     try:
         pt = fmp_call("price-target", sym, api_key)
         if pt:
@@ -161,6 +197,9 @@ def main() -> int:
     ap.add_argument("--out", default="data/stoxx600_collected.csv")
     ap.add_argument("--limit", type=int, default=None)
     ap.add_argument("--delay", type=float, default=1.0, help="délai entre valeurs (s)")
+    ap.add_argument("--plan", choices=["basic", "starter", "premium", "ultimate"], default="basic",
+                    help="forfait FMP. basic (gratuit, 250 appels/j) : historique de prix EOD global, "
+                         "fondamentaux limités à ~87 symboles US ; starter/premium/ultimate : toutes les requêtes")
     ap.add_argument("--only", default=None, help="tickers séparés par des virgules")
     args = ap.parse_args()
     if args.key_file:
@@ -220,7 +259,8 @@ def main() -> int:
         if not ticker or (only and ticker.upper() not in only):
             continue
         try:
-            f = fetch_fundamentals(ticker, args.api_key)
+            f = fetch_eod_history(ticker, args.api_key)
+            f.update({k: v for k, v in fetch_fundamentals(ticker, args.api_key, plan=args.plan).items() if v is not None})
             for k, v in f.items():
                 if v is not None and (row.get(k) in (None, "")):
                     row[k] = v
