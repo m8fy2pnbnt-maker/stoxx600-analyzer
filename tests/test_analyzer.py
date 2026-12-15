@@ -571,6 +571,37 @@ class TestFetcher(unittest.TestCase):
             stocks, skipped = load(p, skip_incomplete=True, price_only=True)
         self.assertEqual(len(stocks), 1)
 
+    def test_partial_analysis(self):
+        from stoxx600.scoring import ScoringEngine
+        from stoxx600.recommend import Recommender
+        from stoxx600.models import Stock
+        full = Stock(societe="A", ticker="A.PA", cours=100, objectif=130, achats=10, conserve=2, vente=0,
+                     per=15.0, roe=20.0, perf_12m=25.0, plus_haut_52=120, plus_bas_52=80)
+        partial = Stock(societe="B", ticker="B.PA", cours=90, plus_haut_52=100, plus_bas_52=50, perf_12m=40.0)
+        engine = ScoringEngine()
+        self.assertEqual(engine.mode(full), "complet")
+        self.assertEqual(engine.mode(partial), "partiel")
+        s_full, _ = engine.score(full, partial=True)
+        s_part, _ = engine.score(partial, partial=True)
+        self.assertTrue(0 <= s_full <= 100 and 0 <= s_part <= 100)
+        rec = Recommender(partial=True)
+        r = rec.analyze(partial)
+        self.assertEqual(r.details["mode"], "partiel")
+        # sans partial, une valeur sans objectif n aurait pas de sens ; le flag desactive juste la règle upside<0
+        r2 = Recommender(partial=False).analyze(full)
+        self.assertEqual(r2.details["mode"], "complet")
+
+    def test_load_partial(self):
+        import tempfile
+        from pathlib import Path as _P
+        from stoxx600.loader import load
+        csv_data = "Societe,Ticker,Cours,Perf12M\nA,AAA.PA,50,5.0\n"
+        with tempfile.TemporaryDirectory() as d:
+            p = _P(d) / "u.csv"
+            p.write_text(csv_data, encoding="utf-8")
+            stocks, _ = load(p, partial=True)
+        self.assertEqual(len(stocks), 1)
+
     def test_universe_coverage(self):
         constituents = (
             "Societe,Ticker,Devise,Secteur,Pays,Poids,Cours,Analystes\n"

@@ -20,8 +20,10 @@ class Recommender:
     def __init__(self, engine: ScoringEngine | None = None,
                  buy_score: float = 60.0, sell_score: float = 45.0,
                  min_upside_buy: float = 5.0,
-                 falling_knife_perf: float = -25.0):
+                 falling_knife_perf: float = -25.0,
+                 partial: bool = False):
         self.engine = engine or ScoringEngine()
+        self.partial = partial
         self.buy_score = buy_score
         self.sell_score = sell_score
         self.min_upside_buy = min_upside_buy
@@ -32,14 +34,19 @@ class Recommender:
         return perf is not None and perf <= self.falling_knife_perf and consensus < 0.0
 
     def analyze(self, stock: Stock) -> AnalysisResult:
-        score, parts = self.engine.score(stock)
-        upside = stock.upside or 0.0
-        consensus = stock.consensus_ratio if stock.consensus_ratio is not None else 0.0
+        score, parts = self.engine.score(stock, partial=self.partial)
+        parts = dict(parts)
+        parts["mode"] = self.engine.mode(stock)
+        upside = stock.upside
+        consensus = stock.consensus_ratio
 
-        if score < self.sell_score or (consensus <= -0.2 and upside < 0.0):
+        if score < self.sell_score or (
+                not self.partial and consensus is not None and consensus <= -0.2
+                and upside is not None and upside < 0.0):
             rec = Recommendation.VENTE
-        elif (score >= self.buy_score and upside > self.min_upside_buy
-              and not self._is_falling_knife(stock, consensus)):
+        elif (score >= self.buy_score
+              and (upside is None or upside > self.min_upside_buy)
+              and not self._is_falling_knife(stock, consensus if consensus is not None else 0.0)):
             rec = Recommendation.ACHAT
         else:
             rec = Recommendation.CONSERVER

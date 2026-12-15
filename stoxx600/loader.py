@@ -59,7 +59,7 @@ def _normalize(header: str) -> str:
     return header.strip().lower().replace("’", "'").replace("  ", " ")
 
 
-def build_mapping(headers: Iterable[str], price_only: bool = False) -> dict[str, str]:
+def build_mapping(headers: Iterable[str], price_only: bool = False, partial: bool = False) -> dict[str, str]:
     """Associe chaque champ interne à un en-tête de colonne trouvé."""
     normalized = {_normalize(h): h for h in headers}
     mapping: dict[str, str] = {}
@@ -68,7 +68,7 @@ def build_mapping(headers: Iterable[str], price_only: bool = False) -> dict[str,
             if _normalize(alias) in normalized:
                 mapping[field] = normalized[_normalize(alias)]
                 break
-    required = REQUIRED_FIELDS_PRICE_ONLY if price_only else REQUIRED_FIELDS
+    required = REQUIRED_FIELDS_PRICE_ONLY if (price_only or partial) else REQUIRED_FIELDS
     missing = [f for f in required if f not in mapping]
     if missing:
         raise ColumnMappingError(
@@ -97,7 +97,7 @@ def _to_int(raw: str | None) -> int:
     return int(round(v))
 
 
-def _row_to_stock(row: dict, mapping: dict[str, str], line_no: int, price_only: bool = False) -> Stock:
+def _row_to_stock(row: dict, mapping: dict[str, str], line_no: int, price_only: bool = False, partial: bool = False) -> Stock:
     def get(field: str) -> str | None:
         col = mapping.get(field)
         if col is None:
@@ -113,7 +113,7 @@ def _row_to_stock(row: dict, mapping: dict[str, str], line_no: int, price_only: 
     objectif = _to_float(get("objectif"))
     if cours is None or cours <= 0:
         raise DataValidationError(f"Ligne {line_no} ({ticker}) : 'cours' doit être un nombre > 0")
-    if not price_only and (objectif is None or objectif <= 0):
+    if not (price_only or partial) and (objectif is None or objectif <= 0):
         raise DataValidationError(f"Ligne {line_no} ({ticker}) : 'objectif' doit être un nombre > 0")
 
     achats = _to_int(get("achats"))
@@ -153,7 +153,7 @@ def _row_to_stock(row: dict, mapping: dict[str, str], line_no: int, price_only: 
     )
 
 
-def load_csv(path: str | Path, skip_incomplete: bool = False, price_only: bool = False) -> tuple[list[Stock], int]:
+def load_csv(path: str | Path, skip_incomplete: bool = False, price_only: bool = False, partial: bool = False) -> tuple[list[Stock], int]:
     """Charge un CSV. Retourne (stocks, nb_lignes_ignorees).
 
     Avec skip_incomplete=True, les lignes sans cours/objectif (constituants
@@ -164,7 +164,7 @@ def load_csv(path: str | Path, skip_incomplete: bool = False, price_only: bool =
         reader = csv.DictReader(fh)
         if reader.fieldnames is None:
             raise ColumnMappingError(f"{path} : fichier CSV vide")
-        mapping = build_mapping(reader.fieldnames, price_only=price_only)
+        mapping = build_mapping(reader.fieldnames, price_only=price_only, partial=partial)
         stocks = []
         skipped = 0
         for i, row in enumerate(reader, start=2):
@@ -173,16 +173,16 @@ def load_csv(path: str | Path, skip_incomplete: bool = False, price_only: bool =
             cours_col = mapping.get("cours")
             obj_col = mapping.get("objectif")
             if skip_incomplete and ((cours_col and not (row.get(cours_col) or "").strip())
-                                    or (not price_only and obj_col and not (row.get(obj_col) or "").strip())):
+                                    or (not (price_only or partial) and obj_col and not (row.get(obj_col) or "").strip())):
                 skipped += 1
                 continue
-            stocks.append(_row_to_stock(row, mapping, i, price_only=price_only))
+            stocks.append(_row_to_stock(row, mapping, i, price_only=price_only, partial=partial))
     if not stocks:
         raise DataValidationError(f"{path} : aucune ligne de données exploitable")
     return stocks, skipped
 
 
-def load_json(path: str | Path, skip_incomplete: bool = False, price_only: bool = False) -> tuple[list[Stock], int]:
+def load_json(path: str | Path, skip_incomplete: bool = False, price_only: bool = False, partial: bool = False) -> tuple[list[Stock], int]:
     path = Path(path)
     payload = json.loads(path.read_text(encoding="utf-8"))
     items = payload if isinstance(payload, list) else payload.get("stocks", [])
@@ -191,20 +191,20 @@ def load_json(path: str | Path, skip_incomplete: bool = False, price_only: bool 
     stocks = []
     skipped = 0
     for i, item in enumerate(items, start=1):
-        mapping = build_mapping(item.keys(), price_only=price_only)
+        mapping = build_mapping(item.keys(), price_only=price_only, partial=partial)
         row = {str(k): ("" if v is None else str(v)) for k, v in item.items()}
         cours_col = mapping.get("cours")
         obj_col = mapping.get("objectif")
         if skip_incomplete and ((cours_col and not (row.get(cours_col) or "").strip())
-                                or (not price_only and obj_col and not (row.get(obj_col) or "").strip())):
+                                or (not (price_only or partial) and obj_col and not (row.get(obj_col) or "").strip())):
             skipped += 1
             continue
-        stocks.append(_row_to_stock(row, mapping, i, price_only=price_only))
+        stocks.append(_row_to_stock(row, mapping, i, price_only=price_only, partial=partial))
     return stocks, skipped
 
 
-def load(path: str | Path, skip_incomplete: bool = False, price_only: bool = False) -> tuple[list[Stock], int]:
+def load(path: str | Path, skip_incomplete: bool = False, price_only: bool = False, partial: bool = False) -> tuple[list[Stock], int]:
     path = Path(path)
     if path.suffix.lower() == ".json":
-        return load_json(path, skip_incomplete=skip_incomplete, price_only=price_only)
-    return load_csv(path, skip_incomplete=skip_incomplete, price_only=price_only)
+        return load_json(path, skip_incomplete=skip_incomplete, price_only=price_only, partial=partial)
+    return load_csv(path, skip_incomplete=skip_incomplete, price_only=price_only, partial=partial)

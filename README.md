@@ -124,6 +124,15 @@ Remplit : Objectif, Achats/Conserve/Vente (depuis le rating), Analystes, PER, PE
 MargeOp, MargeNette, Croissance, Dette (nette/capi %), Rendement, Bêta, Capi.
 Sauvegarde `.bak` + contrôle d'intégrité inclus. `--only TTE.PA,SAP.DE` pour cibler.
 
+### Analyse complète/partielle automatique (--partial)
+```bash
+python3 -m stoxx600 analyze data/stoxx600_collected.csv --partial --out reports/
+```
+Analyse **toutes** les valeurs : score complet si objectif + consensus + fondamentaux
+sont présents, sinon score **partiel** (seules les composantes disponibles sont
+pondérées, poids renormalisés). Le mode (complet/partiel) est indiqué dans les
+détails et le résumé affiche le compte des deux.
+
 ### Analyse basée uniquement sur les prix Yahoo (sans fondamentaux)
 ```bash
 python3 -m stoxx600 analyze data/stoxx600_collected.csv --price-only --skip-incomplete --out reports/

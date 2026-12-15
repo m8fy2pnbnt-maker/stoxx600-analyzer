@@ -157,7 +157,9 @@ class ScoringEngine:
             raise ValueError("La somme des poids doit être strictement positive")
         self._scale = 1.0 / total
 
-    def score(self, stock: Stock) -> tuple[float, dict[str, float]]:
+    def score(self, stock: Stock, partial: bool = False) -> tuple[float, dict[str, float]]:
+        """Score composite. En mode partial, seules les composantes dont la
+        donnée est présente sont prises en compte et les poids sont renormalisés."""
         parts = {
             "upside": score_upside(stock.upside),
             "consensus": score_consensus(stock.consensus_ratio),
@@ -173,6 +175,27 @@ class ScoringEngine:
             "drawdown": score_drawdown(stock.dist_plus_haut),
         }
         w = self.weights
+        if partial:
+            available = {
+                "upside": stock.upside is not None,
+                "consensus": stock.consensus_ratio is not None,
+                "per": stock.per is not None,
+                "per_forward": stock.perf is not None,
+                "roe": stock.roe is not None,
+                "marge_op": stock.marge_op is not None,
+                "croissance": stock.croissance is not None,
+                "dette": stock.dette is not None,
+                "rendement": stock.rendement is not None,
+                "beta": stock.beta is not None,
+                "momentum": stock.perf_12m is not None,
+                "drawdown": stock.dist_plus_haut is not None,
+            }
+            used = {k: getattr(w, k) for k in parts if available[k]}
+            total = sum(used.values())
+            if total <= 0:
+                return 50.0, parts
+            weighted = sum(parts[k] * used[k] for k in used) / total
+            return round(weighted, 2), parts
         weighted = (
             parts["upside"] * w.upside
             + parts["consensus"] * w.consensus
@@ -188,3 +211,10 @@ class ScoringEngine:
             + parts["drawdown"] * w.drawdown
         ) * self._scale
         return round(weighted, 2), parts
+
+    def mode(self, stock: Stock) -> str:
+        """'complet' si objectif + consensus + au moins un fondamental, sinon 'partiel'."""
+        if stock.upside is not None and stock.consensus_ratio is not None and (
+                stock.per or stock.roe or stock.marge_op or stock.dette):
+            return "complet"
+        return "partiel"
