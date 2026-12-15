@@ -162,5 +162,6 @@ class AnalysisResult:
             "score": round(self.score, 1),
             "recommandation": self.recommendation.value,
             "conviction": self.conviction,
-            "details": {k: round(v, 2) for k, v in self.details.items()},
+            "details": {k: (round(v, 2) if isinstance(v, (int, float)) else v)
+                        for k, v in self.details.items()},
         }
