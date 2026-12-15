@@ -240,7 +240,17 @@ function renderResults(filter) {
     const yq = 'https://finance.yahoo.com/quote/' + encodeURIComponent(r.ticker) + '/';
     const zb = 'https://www.zonebourse.com/recherche/?q=' + encodeURIComponent(r.societe + ' ' + r.ticker);
     const ms = 'https://www.marketwatch.com/investing/stock/' + encodeURIComponent(r.ticker);
-    tr.innerHTML = '<td>'+r.score+'</td><td><span class="tag '+r.recommandation+'">'+r.recommandation+'</span></td><td>'+r.societe+'</td><td>'+r.ticker+'</td><td>'+(r.cours??'')+'</td><td>'+(r.objectif??'')+'</td><td>'+(r.upside_pct??'')+'%</td><td>'+(r.per??'')+'</td><td>'+(r.roe??'')+'</td><td>'+(r.beta??'')+'</td><td>'+(r.perf_12m??'')+'%</td>';
+    const mode = (r.details && r.details.mode === 'partiel') ? '◐ partiel' : '✔ complet';
+    tr.innerHTML =
+      '<td>' + r.score + '</td>' +
+      '<td><span class="tag ' + r.recommendation + '">' + r.recommendation + '</span></td>' +
+      '<td>' + mode + '</td>' +
+      '<td>' + r.societe + '</td><td>' + r.ticker + '</td><td>' + (r.cours ?? '') + '</td><td>' + (r.objectif ?? '') + '</td>' +
+      '<td>' + (r.upside_pct ?? '') + '%</td><td>' + (r.per ?? '') + '</td><td>' + (r.roe ?? '') + '</td><td>' + (r.beta ?? '') + '</td>' +
+      '<td>' + (r.perf_12m ?? '') + '%</td>' +
+      '<td><a href="' + yq + '" target="_blank" rel="noopener" title="Yahoo Finance">YF</a> · ' +
+      '<a href="' + zb + '" target="_blank" rel="noopener" title="Zonebourse">ZB</a> · ' +
+      '<a href="' + ms + '" target="_blank" rel="noopener" title="MarketWatch">MW</a></td>';
   });
 }
 
