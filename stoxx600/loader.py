@@ -173,7 +173,7 @@ def load_csv(path: str | Path, skip_incomplete: bool = False, price_only: bool =
             cours_col = mapping.get("cours")
             obj_col = mapping.get("objectif")
             if skip_incomplete and ((cours_col and not (row.get(cours_col) or "").strip())
-                                    or (obj_col and not (row.get(obj_col) or "").strip())):
+                                    or (not price_only and obj_col and not (row.get(obj_col) or "").strip())):
                 skipped += 1
                 continue
             stocks.append(_row_to_stock(row, mapping, i, price_only=price_only))
