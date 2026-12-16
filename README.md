@@ -143,7 +143,16 @@ Remplit : Objectif, Achats/Conserve/Vente (depuis le rating), Analystes, PER, PE
 MargeOp, MargeNette, Croissance, Dette (nette/capi %), Rendement, Bêta, Capi.
 Sauvegarde `.bak` + contrôle d'intégrité inclus. `--only TTE.PA,SAP.DE` pour cibler.
 
-### Analyse complète/partielle automatique (--partial)
+### Réduire l'univers aux valeurs réellement collectées (prune)
+Après un `collect` partiel (certaines valeurs en échec), ne garder que les valeurs
+avec un Cours renseigné :
+```bash
+python3 -m stoxx600 prune --input data/stoxx600_collected.csv --out data/stoxx600_full_filtered.csv
+python3 -m stoxx600 collect --constituents data/stoxx600_full_filtered.csv --delay 0.5
+python3 -m stoxx600 analyze data/stoxx600_collected.csv --partial --out reports/
+```
+
+# Analyse complète/partielle automatique (--partial)
 ```bash
 python3 -m stoxx600 analyze data/stoxx600_collected.csv --partial --out reports/
 ```

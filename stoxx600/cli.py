@@ -103,6 +103,33 @@ def cmd_coverage(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_prune(args: argparse.Namespace) -> int:
+    """Filtre la liste de référence : ne garde que les valeurs réellement collectées
+    (Cours renseigné dans le fichier collecté) -> fichier constituants réduit."""
+    import csv
+    from pathlib import Path as _P
+    collected = _P(args.input)
+    with collected.open(newline="", encoding="utf-8-sig") as fh:
+        rd = csv.DictReader(fh)
+        ok = {r["Ticker"].strip() for r in rd if (r.get("Cours") or "").strip()}
+    const = _P(args.constituents)
+    with const.open(newline="", encoding="utf-8-sig") as fh:
+        rd = csv.DictReader(fh)
+        fields = rd.fieldnames
+        rows = [r for r in rd if r["Ticker"].strip() in ok]
+    out = _P(args.out)
+    if out.exists():
+        out.rename(out.with_suffix(out.suffix + ".bak"))
+        print(f"Sauvegarde : {out.with_suffix(out.suffix + '.bak')}")
+    with out.open("w", newline="", encoding="utf-8") as fh:
+        w = csv.DictWriter(fh, fieldnames=fields)
+        w.writeheader()
+        w.writerows(rows)
+    print(f"Univers pruned : {len(rows)} valeurs conservées sur {len(ok)} collectées "
+          f"-> {out} (à utiliser avec --constituents {out})")
+    return 0
+
+
 def cmd_collect(args: argparse.Namespace) -> int:
     from .fetcher import StooqQuoteProvider, YahooChartProvider
     if args.provider == "yahoo":
@@ -244,6 +271,15 @@ def build_parser() -> argparse.ArgumentParser:
     p_col.add_argument("--only", default=None,
                        help="ne re-collecte que ces tickers (ex. --only TTE.PA,SAP.DE) ; le reste du fichier est conservé")
     p_col.set_defaults(func=cmd_collect)
+
+    p_prune = sub.add_parser("prune", help="filtre la liste de référence aux valeurs réellement collectées (Cours renseigné)")
+    p_prune.add_argument("--input", default="data/stoxx600_collected.csv",
+                         help="fichier collecté (résultats de 'collect')")
+    p_prune.add_argument("--constituents", default="data/stoxx600_full.csv",
+                         help="liste de référence à filtrer")
+    p_prune.add_argument("--out", default="data/stoxx600_full_filtered.csv",
+                         help="fichier de sortie (univers réduit)")
+    p_prune.set_defaults(func=cmd_prune)
 
     p_int = sub.add_parser("interactive", help="mode interactif (menu console)")
     p_int.add_argument("--constituents", default="data/stoxx600_full.csv")

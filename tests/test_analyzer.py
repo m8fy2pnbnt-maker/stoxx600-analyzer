@@ -617,6 +617,30 @@ class TestFetcher(unittest.TestCase):
             p = save_encrypted(_P(d) / "k.enc", "CLE2", "p2")
             self.assertEqual(load_encrypted(p, "p2"), "CLE2")
 
+    def test_prune_command(self):
+        import csv, tempfile
+        from pathlib import Path as _P
+        from stoxx600.cli import cmd_prune
+        class A: pass
+        with tempfile.TemporaryDirectory() as d:
+            coll = _P(d) / "collected.csv"
+            with coll.open("w", newline="", encoding="utf-8") as fh:
+                w = csv.DictWriter(fh, fieldnames=["Societe", "Ticker", "Cours", "DateCollecte"])
+                w.writeheader()
+                w.writerow({"Societe": "A", "Ticker": "AAA.PA", "Cours": "10", "DateCollecte": "2026-01-01"})
+                w.writerow({"Societe": "B", "Ticker": "BBB.PA", "Cours": "", "DateCollecte": ""})
+            const = _P(d) / "full.csv"
+            with const.open("w", newline="", encoding="utf-8") as fh:
+                w = csv.DictWriter(fh, fieldnames=["Societe", "Ticker", "Cours"])
+                w.writeheader()
+                w.writerow({"Societe": "A", "Ticker": "AAA.PA", "Cours": ""})
+                w.writerow({"Societe": "B", "Ticker": "BBB.PA", "Cours": ""})
+            out = _P(d) / "filtered.csv"
+            args = A(); args.input = str(coll); args.constituents = str(const); args.out = str(out)
+            self.assertEqual(cmd_prune(args), 0)
+            rows = list(csv.DictReader(out.open(encoding="utf-8")))
+            self.assertEqual([r["Ticker"] for r in rows], ["AAA.PA"])
+
     def test_universe_coverage(self):
         constituents = (
             "Societe,Ticker,Devise,Secteur,Pays,Poids,Cours,Analystes\n"
