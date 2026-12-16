@@ -126,7 +126,7 @@ def cmd_prune(args: argparse.Namespace) -> int:
         w.writeheader()
         w.writerows(rows)
     print(f"Univers pruned : {len(rows)} valeurs conservées sur {len(ok)} collectées "
-          f"-> {out} (à utiliser avec --constituents {out})")
+          f"-> {out}\nÀ utiliser avec : collect --constituents {out} --no-merge")
     return 0
 
 
@@ -148,7 +148,8 @@ def cmd_collect(args: argparse.Namespace) -> int:
 
     from pathlib import Path as _P
     from .fetcher import merge_base
-    if _P(args.out).exists() and _P(args.out).resolve() != _P(args.constituents).resolve():
+    if (not args.no_merge and _P(args.out).exists()
+            and _P(args.out).resolve() != _P(args.constituents).resolve()):
         src = merge_base(args.constituents, args.out)  # 600 constituants + données déjà collectées
     else:
         src = args.constituents
@@ -270,6 +271,9 @@ def build_parser() -> argparse.ArgumentParser:
                        help="désactive la sauvegarde <out>.bak et le contrôle d'intégrité")
     p_col.add_argument("--only", default=None,
                        help="ne re-collecte que ces tickers (ex. --only TTE.PA,SAP.DE) ; le reste du fichier est conservé")
+    p_col.add_argument("--no-merge", action="store_true",
+                       help="ne PAS fusionner avec le fichier collecté existant : itérer UNIQUEMENT "
+                            "sur --constituents (utile après 'prune' pour ne garder que l'univers filtré)")
     p_col.set_defaults(func=cmd_collect)
 
     p_prune = sub.add_parser("prune", help="filtre la liste de référence aux valeurs réellement collectées (Cours renseigné)")

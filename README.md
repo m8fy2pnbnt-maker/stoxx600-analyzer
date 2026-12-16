@@ -148,7 +148,7 @@ Après un `collect` partiel (certaines valeurs en échec), ne garder que les val
 avec un Cours renseigné :
 ```bash
 python3 -m stoxx600 prune --input data/stoxx600_collected.csv --out data/stoxx600_full_filtered.csv
-python3 -m stoxx600 collect --constituents data/stoxx600_full_filtered.csv --delay 0.5
+python3 -m stoxx600 collect --constituents data/stoxx600_full_filtered.csv --no-merge --delay 0.5  # --no-merge: itère UNIQUEMENT sur l'univers filtré
 python3 -m stoxx600 analyze data/stoxx600_collected.csv --partial --out reports/
 ```
 
