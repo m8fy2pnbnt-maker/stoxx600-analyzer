@@ -112,6 +112,9 @@ Couverture Basic (cf. https://site.financialmodelingprep.com/pricing-plans) :
 - **EOD (historique de prix)** : inclus, couverture globale → Cours, PlusHaut52, PlusBas52, Perf12M, Volume collectés pour les 600 valeurs ;
 - **Fondamentaux** (quote détaillé, ratios-ttm, price-target, rating, balance-sheet) : limités à ~87 symboles US (AAPL, TSLA, AMZN + 84 autres) — hors US, le script ne les appelle pas en mode Basic.
 ```bash
+# Par défaut, la collecte FMP porte sur data/stoxx600_collected.csv s'il existe
+# (valeurs déjà collectées par Yahoo), sinon sur l'univers complet data/stoxx600_full.csv.
+# Pour forcer l'univers complet : --constituents data/stoxx600_full.csv
 python tools/collect_fmp.py --key-file data\fmp_key.enc --plan basic --delay 1.0
 # forfait payant (Starter US / Premium US+UK+CA / Ultimate global) :
 python tools/collect_fmp.py --key-file data\fmp_key.enc --plan ultimate --delay 1.0
