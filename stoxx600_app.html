@@ -59,7 +59,7 @@
 </nav>
 <main>
   <div class="drop" id="drop">
-    Glissez-déposez ici <b>data/stoxx600_collected.csv</b> et/ou <b>reports/rapport_stoxx600.json</b>
+    Glissez-déposez ici <b>data/stoxx600_full_filtered.csv</b> (univers filtré) et/ou <b>reports/rapport_stoxx600.json</b>
     (ou cliquez pour choisir les fichiers)
     <br><input type="file" id="files" multiple accept=".csv,.json">
   </div>
@@ -92,17 +92,17 @@
     <h3>Lancer l'analyse</h3>
     <p class="muted">Depuis le dossier du projet (terminal) :</p>
     <p class="muted">Analyse complète (valeurs avec objectif+consensus) :</p>
-    <button class="btn" onclick="copyCmd('python -m stoxx600 analyze data/stoxx600_collected.csv --skip-incomplete --out reports/')">📋 Analyse complète seule</button>
+    <button class="btn" onclick="copyCmd('python -m stoxx600 analyze data/stoxx600_full_filtered.csv --skip-incomplete --out reports/')">📋 Analyse complète seule</button>
     <p class="muted">Analyse complète + partielle (toutes les valeurs, poids renormalisés si données manquantes) :</p>
-    <button class="btn" onclick="copyCmd('python -m stoxx600 analyze data/stoxx600_collected.csv --partial --out reports/')">📋 Analyse --partial (recommandé)</button>
+    <button class="btn" onclick="copyCmd('python -m stoxx600 analyze data/stoxx600_full_filtered.csv --partial --out reports/')">📋 Analyse --partial (recommandé)</button>
     <p class="muted">Analyse basée uniquement sur les prix Yahoo (cours, 52 sem, perf 12M) :</p>
-    <button class="btn" onclick="copyCmd('python -m stoxx600 analyze data/stoxx600_collected.csv --price-only --skip-incomplete --out reports/')">📋 Analyse --price-only</button>
+    <button class="btn" onclick="copyCmd('python -m stoxx600 analyze data/stoxx600_full_filtered.csv --price-only --skip-incomplete --out reports/')">📋 Analyse --price-only</button>
     <p class="muted">Autres commandes :</p>
-    <button class="btn sec" onclick="copyCmd('python -m stoxx600 sectors data/stoxx600_collected.csv')">📋 Synthèse sectorielle</button>
-    <button class="btn sec" onclick="copyCmd('python -m stoxx600 coverage data/stoxx600_collected.csv')">📋 Couverture de l'univers (600)</button>
+    <button class="btn sec" onclick="copyCmd('python -m stoxx600 sectors data/stoxx600_full_filtered.csv')">📋 Synthèse sectorielle</button>
+    <button class="btn sec" onclick="copyCmd('python -m stoxx600 coverage data/stoxx600_full_filtered.csv')">📋 Couverture de l'univers (600)</button>
     <button class="btn sec" onclick="copyCmd('python -m stoxx600 interactive')">📋 Mode interactif (console)</button>
     <button class="btn sec" onclick="copyCmd('python -m stoxx600 template')">📋 Modèle CSV</button>
-    <div class="cmd" id="analyseCmd">python -m stoxx600 analyze data/stoxx600_collected.csv --partial --out reports/</div>
+    <div class="cmd" id="analyseCmd">python -m stoxx600 analyze data/stoxx600_full_filtered.csv --partial --out reports/</div>
     <p class="muted">Puis ouvrez <b>reports/rapport_stoxx600.html</b> dans le navigateur, ou rechargez ici le JSON généré (onglet Résultats).</p>
   </section>
 
@@ -261,11 +261,11 @@ const ALL_CMDS = [
   ['Collecte ciblée', 'python -m stoxx600 collect --only TTE.PA,SAP.DE --delay 0.5'],
   ['Fondamentaux FMP (top 20, clé chiffrée)', 'python tools/collect_fmp.py --key-file data\\fmp_key.enc --limit 20 --delay 1.0'],
   ['Fondamentaux FMP (600, clé chiffrée)', 'python tools/collect_fmp.py --key-file data\\fmp_key.enc --delay 1.0'],
-  ['Analyse complète seule', 'python -m stoxx600 analyze data/stoxx600_collected.csv --skip-incomplete --out reports/'],
-  ['Analyse complète + partielle (recommandé)', 'python -m stoxx600 analyze data/stoxx600_collected.csv --partial --out reports/'],
-  ['Analyse prix seul (Yahoo)', 'python -m stoxx600 analyze data/stoxx600_collected.csv --price-only --skip-incomplete --out reports/'],
-  ['Synthèse sectorielle', 'python -m stoxx600 sectors data/stoxx600_collected.csv'],
-  ['Couverture de l univers', 'python -m stoxx600 coverage data/stoxx600_collected.csv'],
+  ['Analyse complète seule', 'python -m stoxx600 analyze data/stoxx600_full_filtered.csv --skip-incomplete --out reports/'],
+  ['Analyse complète + partielle (recommandé)', 'python -m stoxx600 analyze data/stoxx600_full_filtered.csv --partial --out reports/'],
+  ['Analyse prix seul (Yahoo)', 'python -m stoxx600 analyze data/stoxx600_full_filtered.csv --price-only --skip-incomplete --out reports/'],
+  ['Synthèse sectorielle', 'python -m stoxx600 sectors data/stoxx600_full_filtered.csv'],
+  ['Couverture de l univers', 'python -m stoxx600 coverage data/stoxx600_full_filtered.csv'],
   ['Mode interactif (console)', 'python -m stoxx600 interactive'],
   ['Application HTML (celle-ci)', 'python -m stoxx600 app'],
   ['Modèle de CSV', 'python -m stoxx600 template'],
