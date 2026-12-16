@@ -51,6 +51,10 @@ COLUMN_ALIASES: dict[str, list[str]] = {
     "volume": ["volume", "volume moy", "volume moyen", "avg volume", "average volume", "volume quotidien"],
 }
 
+class _SkipRow(Exception):
+    pass
+
+
 REQUIRED_FIELDS = ["societe", "ticker", "cours", "objectif", "achats", "conserve", "vente"]
 REQUIRED_FIELDS_PRICE_ONLY = ["societe", "ticker", "cours"]
 
@@ -112,6 +116,8 @@ def _row_to_stock(row: dict, mapping: dict[str, str], line_no: int, price_only: 
     cours = _to_float(get("cours"))
     objectif = _to_float(get("objectif"))
     if cours is None or cours <= 0:
+        if partial:
+            raise _SkipRow(f"Ligne {line_no} ({ticker}) : pas de cours, ignorée en mode partial")
         raise DataValidationError(f"Ligne {line_no} ({ticker}) : 'cours' doit être un nombre > 0")
     if not (price_only or partial) and (objectif is None or objectif <= 0):
         raise DataValidationError(f"Ligne {line_no} ({ticker}) : 'objectif' doit être un nombre > 0")
@@ -176,7 +182,10 @@ def load_csv(path: str | Path, skip_incomplete: bool = False, price_only: bool =
                                     or (not (price_only or partial) and obj_col and not (row.get(obj_col) or "").strip())):
                 skipped += 1
                 continue
-            stocks.append(_row_to_stock(row, mapping, i, price_only=price_only, partial=partial))
+            try:
+                stocks.append(_row_to_stock(row, mapping, i, price_only=price_only, partial=partial))
+            except _SkipRow:
+                skipped += 1
     if not stocks:
         raise DataValidationError(f"{path} : aucune ligne de données exploitable")
     return stocks, skipped

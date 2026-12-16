@@ -115,8 +115,20 @@ def cmd_prune(args: argparse.Namespace) -> int:
     const = _P(args.constituents)
     with const.open(newline="", encoding="utf-8-sig") as fh:
         rd = csv.DictReader(fh)
-        fields = rd.fieldnames
-        rows = [r for r in rd if r["Ticker"].strip() in ok]
+        fields = list(rd.fieldnames or [])
+        const_rows = {r["Ticker"].strip(): r for r in rd}
+    # lignes issues du fichier COLLECTÉ (avec Cours/données) pour les tickers retenus,
+    # complétées par les colonnes de l'univers si absentes
+    with collected.open(newline="", encoding="utf-8-sig") as fh:
+        rd = csv.DictReader(fh)
+        fields = list(dict.fromkeys(list(rd.fieldnames or []) + fields))
+        rows = []
+        for r in rd:
+            t = r.get("Ticker", "").strip()
+            if t in ok:
+                base = dict(const_rows.get(t, {}))
+                base.update({k: v for k, v in r.items() if (v or "").strip() or k not in base})
+                rows.append({k: base.get(k, "") for k in fields})
     out = _P(args.out)
     if out.exists():
         out.rename(out.with_suffix(out.suffix + ".bak"))
