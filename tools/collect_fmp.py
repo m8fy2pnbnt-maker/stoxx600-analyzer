@@ -194,7 +194,9 @@ def main() -> int:
                     help="clé API FMP (ou variable FMP_API_KEY)")
     ap.add_argument("--key-file", default=None,
                     help="fichier chiffré (data/fmp_key.enc) contenant la clé ; la passphrase est demandée dans le terminal")
-    ap.add_argument("--constituents", default="data/stoxx600_full.csv")
+    ap.add_argument("--constituents", default=None,
+                    help="liste des valeurs à collecter (défaut : data/stoxx600_collected.csv s'il existe, "
+                         "sinon data/stoxx600_full.csv)")
     ap.add_argument("--out", default="data/stoxx600_collected.csv")
     ap.add_argument("--limit", type=int, default=None)
     ap.add_argument("--delay", type=float, default=1.0, help="délai entre valeurs (s)")
@@ -203,6 +205,11 @@ def main() -> int:
                          "fondamentaux limités à ~87 symboles US ; starter/premium/ultimate : toutes les requêtes")
     ap.add_argument("--only", default=None, help="tickers séparés par des virgules")
     args = ap.parse_args()
+    if args.constituents is None:
+        from pathlib import Path as _P
+        args.constituents = ("data/stoxx600_collected.csv"
+                             if _P("data/stoxx600_collected.csv").exists()
+                             else "data/stoxx600_full.csv")
     if args.key_file:
         import getpass
         from stoxx600.secret_store import load_encrypted
