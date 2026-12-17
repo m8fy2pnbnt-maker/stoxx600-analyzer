@@ -85,6 +85,7 @@
     <button class="btn sec" onclick="copyCmd('python -m stoxx600 collect --force --delay 0.5')">📋 Tout re-collecter (--force)</button>
     <button class="btn sec" onclick="copyCmd('python tools/collect_fmp.py --key-file data\\fmp_key.enc --limit 20 --delay 1.0')">📋 Fondamentaux FMP (top 20, clé chiffrée)</button>
     <button class="btn sec" onclick="copyCmd('python tools/collect_fmp.py --key-file data\\fmp_key.enc --delay 1.0')">📋 Fondamentaux FMP (600, clé chiffrée)</button>
+    <button class="btn sec" onclick="copyCmd('python tools/collect_fmp.py --source eodhd --key-file data\\eodhd_key.enc --delay 1.0')">📋 Fondamentaux EODHD Europe (clé chiffrée)</button>
     <div class="cmd" id="collectCmd"></div>
   </section>
 
@@ -122,15 +123,19 @@
     <details><summary>Détail d'une valeur (cliquer sur une ligne)</summary><pre id="detail" class="cmd"></pre></details>
   </section>
   <section class="panel" id="tab-commandes">
-    <h3>🔑 Clé API FMP — stockage chiffré local</h3>
+    <h3>🔑 Clé API — stockage chiffré local</h3>
     <p class="muted">La clé est chiffrée (PBKDF2-SHA256 100 000 itérations + AES-256-GCM) avec votre passphrase,
     puis téléchargée sous forme de fichier <b>fmp_key.enc</b> à enregistrer dans <b>data\</b>.
     La passphrase n'est jamais stockée. Les commandes FMP utilisent ensuite <code>--key-file data\fmp_key.enc</code>
     (la passphrase sera redemandée dans le terminal).</p>
     <p>
-      <input type="password" id="fmpKey" placeholder="Clé API FMP" style="width:280px">
-      <input type="password" id="fmpPass" placeholder="Passphrase (non stockée)" style="width:220px">
-      <button class="btn" onclick="saveFmpKeyEncrypted()">💾 Chiffrer et télécharger data/fmp_key.enc</button>
+      <select id="keyProvider" style="padding:8px">
+        <option value="fmp">FMP (gratuit, US seulement en Basic)</option>
+        <option value="eodhd">EODHD (59,99 EUR/mo, fondamentaux Europe)</option>
+      </select>
+      <input type="password" id="fmpKey" placeholder="Clé API" style="width:260px">
+      <input type="password" id="fmpPass" placeholder="Passphrase (non stockée)" style="width:200px">
+      <button class="btn" onclick="saveFmpKeyEncrypted()">💾 Chiffrer et télécharger la clé</button>
     </p>
     <p class="muted">⚠️ Sans la passphrase, le fichier est illisible. Ne commitez jamais fmp_key.enc ni la clé en clair.</p>
     <h3>Toutes les commandes (cliquer pour copier)</h3>
@@ -261,6 +266,7 @@ const ALL_CMDS = [
   ['Collecte ciblée', 'python -m stoxx600 collect --only TTE.PA,SAP.DE --delay 0.5'],
   ['Fondamentaux FMP (top 20, clé chiffrée)', 'python tools/collect_fmp.py --key-file data\\fmp_key.enc --limit 20 --delay 1.0'],
   ['Fondamentaux FMP (600, clé chiffrée)', 'python tools/collect_fmp.py --key-file data\\fmp_key.enc --delay 1.0'],
+  ['Fondamentaux EODHD Europe (clé chiffrée)', 'python tools/collect_fmp.py --source eodhd --key-file data\\eodhd_key.enc --delay 1.0'],
   ['Analyse complète seule', 'python -m stoxx600 analyze data/stoxx600_full_filtered.csv --skip-incomplete --out reports/'],
   ['Analyse complète + partielle (recommandé)', 'python -m stoxx600 analyze data/stoxx600_full_filtered.csv --partial --out reports/'],
   ['Analyse prix seul (Yahoo)', 'python -m stoxx600 analyze data/stoxx600_full_filtered.csv --price-only --skip-incomplete --out reports/'],
@@ -293,7 +299,7 @@ async function saveFmpKeyEncrypted() {
   const token = btoa(bin);  // base64(salt||iv||ct) en TEXTE — même format que stoxx600.secret_store
   const a = document.createElement('a');
   a.href = 'data:text/plain;base64,' + btoa(token);
-  a.download = 'fmp_key.enc';
+  a.download = document.getElementById('keyProvider').value + '_key.enc';
   a.click();
   toast('✅ fmp_key.enc téléchargé — enregistrez-le dans data\\');
 }
