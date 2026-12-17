@@ -36,6 +36,78 @@ from stoxx600.fetcher import _alias_for, merge_base, _check_integrity  # noqa: E
 
 BASE = "https://financialmodelingprep.com/stable"
 V3 = "https://financialmodelingprep.com/api/v3"
+EODHD = "https://eodhd.com/api"
+
+# suffixes Yahoo -> codes d'échange EODHD (XETRA pour .DE, etc.)
+EODHD_SUFFIX = {"DE": "XETR", "PA": "PA", "AS": "AS", "MI": "MI", "MC": "MC", "L": "L",
+                "SW": "SW", "CO": "CO", "ST": "ST", "HE": "HE", "OL": "OL", "VI": "VI",
+                "BR": "BR", "LS": "LS", "IR": "IR", "WA": "WA", "US": "US"}
+
+
+def eodhd_symbol(sym: str) -> str:
+    if "." in sym:
+        base, exch = sym.rsplit(".", 1)
+        return f"{base}.{EODHD_SUFFIX.get(exch.upper(), exch.upper())}"
+    return sym
+
+
+def eodhd_call(path: str, token: str, params: str = "") -> dict:
+    url = f"{EODHD}/{path}?api_token={token}&fmt=json{params}"
+    return http_json(url)
+
+
+def fetch_eodhd(symbol: str, token: str, days: int = 400) -> dict:
+    """Provider EODHD (Fundamentals Data Feed 59,99 EUR/mo) : prix EOD + fondamentaux.
+    Endpoints : /eod/{sym} (prix) et /fundamentals/{sym} (ratios)."""
+    import datetime as _dt
+    sym = eodhd_symbol(symbol)
+    out = {}
+    today = _dt.date.today()
+    frm = (today - _dt.timedelta(days=days)).isoformat()
+    try:
+        hist = eodhd_call(f"eod/{sym}", token, f"&from={frm}&to={today.isoformat()}&period=d")
+        if hist:
+            hist = sorted(hist, key=lambda r: r.get("date", ""))
+            closes = [r for r in hist if r.get("close")]
+            if closes:
+                last = closes[-1]
+                year = closes[-252:] if len(closes) >= 252 else closes
+                vols = [r.get("volume", 0) for r in closes[-30:]]
+                out["Cours"] = last.get("close")
+                out["PlusHaut52"] = max(r.get("high", 0) for r in year)
+                out["PlusBas52"] = min(r.get("low", float("inf")) for r in year)
+                if vols:
+                    out["Volume"] = round(sum(vols) / len(vols))
+                if len(closes) > 1:
+                    out["Perf12M"] = round((last["close"] / closes[0]["close"] - 1) * 100, 2)
+    except RuntimeError:
+        pass
+    try:
+        fund = eodhd_call(f"fundamentals/{sym}", token)
+        hl = fund.get("Highlights", {}) if isinstance(fund, dict) else {}
+        gen = fund.get("General", {}) if isinstance(fund, dict) else {}
+        if hl.get("MarketCapitalization"):
+            out["Capi"] = round(hl["MarketCapitalization"] / 1e6, 1)
+        if hl.get("PERatio"):
+            out["PER"] = round(hl["PERatio"], 1)
+        roe = hl.get("ReturnOnEquityTTM") or hl.get("ReturnOnEquity")
+        if roe:
+            out["ROE"] = round(roe * 100, 1)
+        if hl.get("DividendYield"):
+            out["Rendement"] = round(hl["DividendYield"] * 100, 2)
+        if gen.get("Beta"):
+            out["Beta"] = round(gen["Beta"], 2)
+        bs = ((fund.get("Financials", {}) or {}).get("Balance_Sheet", {}) or {}).get("yearly", {})
+        if bs:
+            latest = bs[max(bs)] if bs else {}
+            debt = latest.get("totalDebt") or 0
+            cash = latest.get("cashAndCashEquivalents") or 0
+            eq = latest.get("totalStockholderEquity") or 0
+            if eq:
+                out["Dette"] = round((debt - cash) / eq * 100, 1)
+    except RuntimeError:
+        pass
+    return {k: v for k, v in out.items() if v is not None}
 
 
 def fmp_call(ep: str, sym: str, api_key: str, extra: str = "", v3_ep: str | None = None):
@@ -200,6 +272,8 @@ def main() -> int:
     ap.add_argument("--out", default="data/stoxx600_collected.csv")
     ap.add_argument("--limit", type=int, default=None)
     ap.add_argument("--delay", type=float, default=1.0, help="délai entre valeurs (s)")
+    ap.add_argument("--source", choices=["fmp", "eodhd"], default="fmp",
+                    help="fournisseur : fmp (défaut) ou eodhd (plan Fundamentals 59,99 EUR/mo, couverture Europe)")
     ap.add_argument("--plan", choices=["basic", "starter", "premium", "ultimate"], default="basic",
                     help="forfait FMP. basic (gratuit, 250 appels/j) : historique de prix EOD global, "
                          "fondamentaux limités à ~87 symboles US ; starter/premium/ultimate : toutes les requêtes")
@@ -223,21 +297,34 @@ def main() -> int:
               "(compte gratuit sur financialmodelingprep.com).", file=sys.stderr)
         return 2
 
-    for base in (BASE, "https://financialmodelingprep.com/api/v3"):
+    if args.source == "eodhd":
         try:
-            test = http_json(f"{base}/quote?symbol=AAPL&apikey={args.api_key}" if base.endswith("stable")
-                             else f"{base}/quote/AAPL?apikey={args.api_key}")
-            if test and not (isinstance(test, dict) and test.get("Error Message")):
-                print(f"Clé FMP valide (test OK sur {base}).")
-                break
-            print(f"Réponse FMP sur {base} : {test}", file=sys.stderr)
+            test = eodhd_call("eod/AAPL.US", args.api_key, "&period=d&limit=1")
+            if test and isinstance(test, list):
+                print("Clé EODHD valide (test OK sur eodhd.com).")
+            else:
+                print(f"Réponse EODHD inattendue : {test}", file=sys.stderr)
+                return 2
         except RuntimeError as exc:
             print(f"{exc}", file=sys.stderr)
+            print("Clé EODHD invalide/révoquée ou plan insuffisant (Fundamentals Data Feed requis).", file=sys.stderr)
+            return 2
     else:
-        print("Échec de validation de la clé FMP sur /stable/ et /api/v3/ — "
-              "clé invalide/révoquée ou quota dépassé. Révoquez l'ancienne clé et créez-en une nouvelle.",
-              file=sys.stderr)
-        return 2
+        for base in (BASE, "https://financialmodelingprep.com/api/v3"):
+            try:
+                test = http_json(f"{base}/quote?symbol=AAPL&apikey={args.api_key}" if base.endswith("stable")
+                                 else f"{base}/quote/AAPL?apikey={args.api_key}")
+                if test and not (isinstance(test, dict) and test.get("Error Message")):
+                    print(f"Clé FMP valide (test OK sur {base}).")
+                    break
+                print(f"Réponse FMP sur {base} : {test}", file=sys.stderr)
+            except RuntimeError as exc:
+                print(f"{exc}", file=sys.stderr)
+        else:
+            print("Échec de validation de la clé FMP sur /stable/ et /api/v3/ — "
+                  "clé invalide/révoquée ou quota dépassé. Révoquez l'ancienne clé et créez-en une nouvelle.",
+                  file=sys.stderr)
+            return 2
 
     src = merge_base(args.constituents, args.out) if Path(args.out).exists() else args.constituents
     with open(src, newline="", encoding="utf-8-sig") as fh:
@@ -267,8 +354,11 @@ def main() -> int:
         if not ticker or (only and ticker.upper() not in only):
             continue
         try:
-            f = fetch_eod_history(ticker, args.api_key)
-            f.update({k: v for k, v in fetch_fundamentals(ticker, args.api_key, plan=args.plan).items() if v is not None})
+            if args.source == "eodhd":
+                f = fetch_eodhd(ticker, args.api_key)
+            else:
+                f = fetch_eod_history(ticker, args.api_key)
+                f.update({k: v for k, v in fetch_fundamentals(ticker, args.api_key, plan=args.plan).items() if v is not None})
             for k, v in f.items():
                 if v is not None and (row.get(k) in (None, "")):
                     row[k] = v

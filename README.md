@@ -120,6 +120,17 @@ python tools/collect_fmp.py --key-file data\fmp_key.enc --plan basic --delay 1.0
 python tools/collect_fmp.py --key-file data\fmp_key.enc --plan ultimate --delay 1.0
 ```
 
+### Provider EODHD (payant, 59,99 EUR/mo — couverture fondamentaux Europe)
+Alternative à FMP pour les valeurs européennes (FMP gratuit = US seulement) :
+```bash
+# clé EODHD dans le même coffre chiffré (data/fmp_key.enc ou data/eodhd_key.enc)
+python tools/collect_fmp.py --source eodhd --key-file data\eodhd_key.enc --delay 1.0
+```
+- prix EOD (`/api/eod/{sym}`) + fondamentaux (`/api/fundamentals/{sym}`) : Capi, PER, ROE,
+  Rendement, Bêta, Dette nette/capi, Cours, 52 sem, Perf12M, Volume
+- mapping des suffixes Yahoo vers EODHD (`.DE` -> `.XETR`, etc.)
+- plan requis : **Fundamentals Data Feed (59,99 EUR/mo)** ; prix EOD inclus en plus sur All-in-One
+
 ### Clé FMP chiffrée (recommandé)
 Depuis l'application HTML (onglet « Commandes rapides ») : renseignez la clé FMP + une
 passphrase → téléchargez `fmp_key.enc` et enregistrez-le dans `data\`. Les commandes FMP
