@@ -59,7 +59,7 @@
 </nav>
 <main>
   <div class="drop" id="drop">
-    Glissez-déposez ici <b>data/stoxx600_full_filtered.csv</b> (univers filtré) et/ou <b>reports/rapport_stoxx600.json</b>
+    Glissez-déposez ici votre fichier de données (<b>stoxx600_full_filtered.csv</b> ou <b>stoxx600_collected.csv</b>, selon le sélecteur de l'onglet Analyse) et/ou <b>reports/rapport_stoxx600.json</b>
     (ou cliquez pour choisir les fichiers)
     <br><input type="file" id="files" multiple accept=".csv,.json">
   </div>
@@ -91,6 +91,12 @@
 
   <section class="panel" id="tab-analyse">
     <h3>Lancer l'analyse</h3>
+    <p>Fichier de données :
+      <select id="dataFile" onchange="document.getElementById('analyseCmd').textContent = cmdFor('data/stoxx600_full_filtered.csv');">
+        <option value="data/stoxx600_full_filtered.csv" selected>data/stoxx600_full_filtered.csv (univers filtré, ~217 valeurs)</option>
+        <option value="data/stoxx600_collected.csv">data/stoxx600_collected.csv (fichier collecté complet)</option>
+      </select>
+    </p>
     <p class="muted">Depuis le dossier du projet (terminal) :</p>
     <p class="muted">Analyse complète (valeurs avec objectif+consensus) :</p>
     <button class="btn" onclick="copyCmd('python -m stoxx600 analyze data/stoxx600_full_filtered.csv --skip-incomplete --out reports/')">📋 Analyse complète seule</button>
@@ -304,7 +310,10 @@ async function saveFmpKeyEncrypted() {
   toast('✅ fmp_key.enc téléchargé — enregistrez-le dans data\\');
 }
 
+function dataFile() { const el = document.getElementById('dataFile'); return el ? el.value : 'data/stoxx600_full_filtered.csv'; }
+function cmdFor(cmd) { return cmd.replaceAll('data/stoxx600_full_filtered.csv', dataFile()); }
 function copyCmd(cmd) {
+  cmd = cmdFor(cmd);
   const el = event && event.target.closest('.panel') ? null : null;
   const target = (event && event.target && event.target.closest('.panel').querySelector('.cmd')) || null;
   if (target) target.textContent = cmd;
